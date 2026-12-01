@@ -2,6 +2,8 @@ declare module '@prisma/client' {
   export type CrawlAccountStatus = 'ready' | 'error' | 'disabled';
 
   export type PostType = 'Post' | 'Story';
+  export const PostPlatform: { readonly instagram: 'instagram'; readonly x: 'x' };
+  export type PostPlatform = (typeof PostPlatform)[keyof typeof PostPlatform];
 
   export type Account = {
     id: string;
@@ -17,6 +19,7 @@ declare module '@prisma/client' {
   export type Post = {
     id: string;
     accountId: string;
+    platform: PostPlatform;
     postedAt: Date;
     caption: string | null;
     hasText: boolean;

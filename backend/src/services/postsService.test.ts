@@ -9,7 +9,7 @@ vi.mock('../utils/imagor.js', () => ({ buildImagorUrl: () => null }));
 import { getPostById, listPosts } from './postsService.js';
 
 function post(id: string, caption = 'ordinary', accountId = 'account_a') {
-  return { id, accountId, caption, postedAt: new Date('2026-10-23T03:00:00Z'), hasText: true, type: 'Post',
+  return { id, accountId, caption, platform: 'instagram', postedAt: new Date('2026-10-23T03:00:00Z'), hasText: true, type: 'Post',
     postText: { content: caption }, media: [], tags: [] };
 }
 beforeEach(() => {
@@ -18,6 +18,16 @@ beforeEach(() => {
   mocks.findMany.mockResolvedValue([]); mocks.count.mockResolvedValue(0); mocks.findUnique.mockResolvedValue(null);
 });
 describe('post list filters', () => {
+  it('filters both page and count by platform and keeps all three cache entries separate', async () => {
+    for (const platform of [undefined, 'instagram', 'x'] as const) {
+      await listPosts({ accountId: 'account_a', platform, type: 'Post', limit: 3, page: 2 });
+      const where = { accountId: 'account_a', type: 'Post', ...(platform ? { platform } : {}) };
+      expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where, skip: 3, take: 4 }));
+      expect(mocks.count).toHaveBeenLastCalledWith({ where });
+    }
+    expect(new Set(mocks.cacheKey.mock.results.map((result) => result.value)).size).toBe(3);
+  });
+
   it('uses the same deterministic tie-breaker for oldest-first cursor pagination', async () => {
     await listPosts({ sort: 'oldest', cursor: 'last-seen', limit: 12 });
     expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -67,5 +77,9 @@ describe('post URL compatibility', () => {
   it('does not resolve another account canonical URL to the legacy owner', async () => {
     mocks.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(post(legacyId));
     expect(await getPostById(`${legacyId}_post_account_b`)).toBeNull();
+  });
+  it('does not resolve an Instagram alias to an X record for the same account', async () => {
+    mocks.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...post(legacyId), platform: 'x' });
+    expect(await getPostById(`${legacyId}_post_account_a`)).toBeNull();
   });
 });

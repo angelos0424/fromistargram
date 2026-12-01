@@ -1,12 +1,14 @@
 import { FastifyInstance } from 'fastify';
+import { PostPlatform } from '@prisma/client';
 import { z } from 'zod';
 import { getPostById, listPosts } from '../services/postsService.js';
-import { ListPostsResponseSchema, PostSummarySchema } from './schemas.js';
+import { ListPostsResponseSchema, PostPlatformSchema, PostSummarySchema } from './schemas.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { isValidDateFilter } from '../utils/dateRange.js';
 
 const listQuerySchema = z.object({
   accountId: z.string().optional(),
+  platform: z.nativeEnum(PostPlatform).optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().min(1).max(60).optional(),
   from: z.string().refine(isValidDateFilter, 'Use YYYY-MM-DD (Asia/Seoul) or an ISO datetime with timezone').optional(),
@@ -27,6 +29,7 @@ export async function registerPostRoutes(app: FastifyInstance): Promise<void> {
           type: 'object',
           properties: {
             accountId: { type: 'string' },
+            platform: PostPlatformSchema,
             cursor: { type: 'string' },
             limit: { type: 'integer', minimum: 1, maximum: 60 },
             from: { type: 'string', description: 'Inclusive KST date (YYYY-MM-DD), or an ISO datetime with timezone' },
@@ -48,10 +51,11 @@ export async function registerPostRoutes(app: FastifyInstance): Promise<void> {
       if (!parsed.success) {
         return sendError(reply, 'Invalid post filters: use KST dates or ISO datetimes with timezone', 400, 'BAD_REQUEST');
       }
-      const { accountId, cursor, limit, from, to, page, type, sort, search } = parsed.data;
+      const { accountId, platform, cursor, limit, from, to, page, type, sort, search } = parsed.data;
 
       const result = await listPosts({
         accountId,
+        platform,
         cursor,
         limit: limit ?? 20,
         postedAtFrom: from,

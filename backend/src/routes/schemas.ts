@@ -1,3 +1,7 @@
+import { PostPlatform } from '@prisma/client';
+
+export const PostPlatformSchema = { type: 'string', enum: Object.values(PostPlatform) } as const;
+
 export const AccountSummarySchema = {
   type: 'object',
   properties: {
@@ -70,6 +74,8 @@ export const PostSummarySchema = {
   properties: {
     id: { type: 'string' },
     accountId: { type: 'string' },
+    platform: PostPlatformSchema,
+    type: { type: 'string' },
     caption: { type: ['string', 'null'] },
     postedAt: { type: 'string', format: 'date-time' },
     hasText: { type: 'boolean' },
@@ -83,7 +89,7 @@ export const PostSummarySchema = {
       items: { type: 'string' }
     }
   },
-  required: ['id', 'accountId', 'postedAt', 'hasText', 'media', 'tags'],
+  required: ['id', 'accountId', 'platform', 'type', 'postedAt', 'hasText', 'media', 'tags'],
   additionalProperties: false
 } as const;
 
