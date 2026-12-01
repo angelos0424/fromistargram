@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
+import type { MultipartFile } from '@fastify/multipart';
 import { FastifyRequest } from 'fastify';
 import { getSafeMediaType, validateFileType, validateMediaHeader } from './fileUpload.js';
 
@@ -26,11 +27,11 @@ export function getUploadLimits() {
   };
 }
 
-export type UploadPool = 'public' | 'admin';
-const activeUploads: Record<UploadPool, number> = { public: 0, admin: 0 };
+export type UploadPool = 'public' | 'admin' | 'mobile';
+const activeUploads: Record<UploadPool, number> = { public: 0, admin: 0, mobile: 0 };
 
 // Public traffic cannot consume the administrator's one reserved slot. Keep the
-// existing public concurrency setting; total admission is bounded at 2 + 1.
+// existing public concurrency setting; authenticated mobile uploads have their own bounded pool.
 // The caller must choose a pool, and only an authenticated handler may use admin.
 export function acquireUploadSlot(pool: UploadPool): (() => void) | null {
   const limit = pool === 'admin' ? 1 : getUploadLimits().concurrent;
@@ -57,8 +58,24 @@ export type StagedUpload = {
   cleanup: () => Promise<void>;
 };
 
-// Keep only the first 4 KiB in memory; all file bodies use stream backpressure.
-// Admission across both pools bounds staged file data to 3 * 200 MiB by default.
+// No body is buffered beyond stream high-water marks. A failed pipeline closes
+// both streams before the caller removes the request's staging directory.
+export async function streamUploadFile(part: MultipartFile, filepath: string, checkChunk: (chunk: Buffer) => void) {
+  if (part.file.destroyed && !part.file.readableEnded) throw new UploadError('Incomplete upload');
+  const meter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      try {
+        checkChunk(chunk);
+        callback(null, chunk);
+      } catch (error) {
+        callback(error as Error);
+      }
+    }
+  });
+  await pipeline(part.file, meter, createWriteStream(filepath, { flags: 'wx' }));
+  if (part.file.truncated) throw new UploadError('File exceeds the upload limit', 413, 'PAYLOAD_TOO_LARGE');
+}
+
 export async function stageUpload(request: FastifyRequest, allowedFields: string[]): Promise<StagedUpload> {
   const limits = getUploadLimits();
   const directory = await mkdtemp(path.join(os.tmpdir(), 'fromistargram-upload-'));
@@ -95,30 +112,19 @@ export async function stageUpload(request: FastifyRequest, allowedFields: string
       const filepath = path.join(directory, String(files.length));
       let size = 0;
       let header = Buffer.alloc(0);
-      const meter = new Transform({
-        transform(chunk: Buffer, _encoding, callback) {
-          size += chunk.length;
-          totalBytes += chunk.length;
-          if (totalBytes > limits.totalBytes) {
-            callback(new UploadError('Combined upload size exceeds the request limit', 413, 'PAYLOAD_TOO_LARGE'));
-            return;
-          }
-          const validation = validateFileType(mime, size);
-          if (!validation.valid) {
-            callback(new UploadError(validation.error ?? 'File is too large', 413, 'PAYLOAD_TOO_LARGE'));
-            return;
-          }
-          if (header.length < 4096) header = Buffer.concat([header, chunk.subarray(0, 4096 - header.length)]);
-          // Most format signatures fit in 12 bytes; WebM's DocType may be later.
-          if (header.length >= 4096 && !validateMediaHeader(part.filename, mime, header)) {
-            callback(new UploadError('File contents do not match the declared media type'));
-            return;
-          }
-          callback(null, chunk);
+      await streamUploadFile(part, filepath, (chunk) => {
+        size += chunk.length;
+        totalBytes += chunk.length;
+        if (totalBytes > limits.totalBytes) {
+          throw new UploadError('Combined upload size exceeds the request limit', 413, 'PAYLOAD_TOO_LARGE');
+        }
+        const validation = validateFileType(mime, size);
+        if (!validation.valid) throw new UploadError(validation.error ?? 'File is too large', 413, 'PAYLOAD_TOO_LARGE');
+        if (header.length < 4096) header = Buffer.concat([header, chunk.subarray(0, 4096 - header.length)]);
+        if (header.length >= 4096 && !validateMediaHeader(part.filename, mime, header)) {
+          throw new UploadError('File contents do not match the declared media type');
         }
       });
-      await pipeline(part.file, meter, createWriteStream(filepath, { flags: 'wx' }));
-      if (part.file.truncated) throw new UploadError('File exceeds the upload limit', 413, 'PAYLOAD_TOO_LARGE');
       const detected = validateMediaHeader(part.filename, mime, header);
       if (!size || !detected) throw new UploadError('File contents do not match the declared media type');
       files.push({ filepath, originalName: part.filename, mime: detected.mime, extension: detected.extension, size });
