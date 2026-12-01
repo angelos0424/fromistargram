@@ -1,6 +1,6 @@
-import PostPlatformIcon from '../post/PostPlatformIcon';
 import type { Post } from '../../lib/api/types';
 import { getResponsiveImageProps } from '../../lib/utils/image';
+import PostPlatformIcon from '../post/PostPlatformIcon';
 
 interface PostCardProps {
   post: Post;
