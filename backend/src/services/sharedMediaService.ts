@@ -165,7 +165,8 @@ async function listSharedMediaGroups({
   const pageItems = pageGroupKeys.length
     ? await prisma.sharedMedia.findMany({
         where: pageWhere,
-        orderBy: [{ uploadedAt: sortDirection }, { id: sortDirection }]
+        // Feed sorting orders groups. A group's cover and carousel stay stable.
+        orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }]
       })
     : [];
 

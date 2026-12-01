@@ -30,6 +30,19 @@ describe('shared media filtering', () => {
       { OR: [{ uploadBatchId: { in: ['batch_13'] } }] }
     ] });
   });
+  it('reverses group order without changing the cover or member order', async () => {
+    const rows = [
+      { id: 'a', uploadBatchId: 'album', uploadedAt: new Date(1) },
+      { id: 'b', uploadBatchId: 'album', uploadedAt: new Date(1), caption: 'album caption' },
+      { id: 'legacy', uploadBatchId: null, uploadedAt: new Date(2) }
+    ];
+    mocks.findMany.mockImplementation(async ({ orderBy }) => orderBy[0].uploadedAt === 'asc'
+      ? rows : [...rows].reverse());
+    const oldest = await listSharedMedia({ page: 1, sort: 'oldest' });
+    const newest = await listSharedMedia({ page: 1, sort: 'newest' });
+    expect(oldest.data.map((row) => row.id)).toEqual(['a', 'b', 'legacy']);
+    expect(newest.data.map((row) => row.id)).toEqual(['legacy', 'a', 'b']);
+  });
   it('returns zero total without a second page query when search matches nothing', async () => {
     const response = await listSharedMedia({ page: 1, search: 'missing' });
     expect(response).toMatchObject({ data: [], total: 0, hasMore: false });
