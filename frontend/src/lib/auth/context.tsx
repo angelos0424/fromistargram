@@ -236,26 +236,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const nonceValue = sessionStorage.getItem(NONCE_KEY);
         const codeVerifier = sessionStorage.getItem(CODE_VERIFIER_KEY);
 
-        if (codeResponse.state && codeResponse.state !== stateValue) {
-          cleanOAuthParamsFromUrl();
-          setState((prev) => ({
-            ...prev,
-            error: '인증 상태값이 일치하지 않습니다.',
-            isLoading: false
-          }));
-          sessionStorage.removeItem(STATE_KEY);
-          sessionStorage.removeItem(NONCE_KEY);
-          sessionStorage.removeItem(CODE_VERIFIER_KEY);
-          return;
-        }
+        persistSession(null);
+        // Consume the one-time login parameters before any asynchronous work.
+        sessionStorage.removeItem(STATE_KEY);
+        sessionStorage.removeItem(NONCE_KEY);
+        sessionStorage.removeItem(CODE_VERIFIER_KEY);
+        cleanOAuthParamsFromUrl();
 
-        if (!codeVerifier) {
-          cleanOAuthParamsFromUrl();
-          setState((prev) => ({
-            ...prev,
-            error: 'PKCE code verifier를 찾을 수 없습니다.',
-            isLoading: false
-          }));
+        if (!stateValue || codeResponse.state !== stateValue || !nonceValue || !codeVerifier) {
+          setState({
+            token: null,
+            idToken: null,
+            expiresAt: null,
+            isLoading: false,
+            error: '로그인 요청 정보를 확인할 수 없습니다. 다시 로그인해 주세요.'
+          });
           return;
         }
 
@@ -272,11 +267,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           const identity = resolveIdentity(tokenResponse.id_token);
 
           if (!identity) {
-            cleanOAuthParamsFromUrl();
-            persistSession(null);
-            sessionStorage.removeItem(STATE_KEY);
-            sessionStorage.removeItem(NONCE_KEY);
-            sessionStorage.removeItem(CODE_VERIFIER_KEY);
             setState((prev) => ({
               ...prev,
               error: 'ID 토큰을 파싱할 수 없습니다.',
@@ -285,12 +275,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             return;
           }
 
-          if (nonceValue && identity.parsedIdToken.nonce && identity.parsedIdToken.nonce !== nonceValue) {
-            cleanOAuthParamsFromUrl();
-            persistSession(null);
-            sessionStorage.removeItem(STATE_KEY);
-            sessionStorage.removeItem(NONCE_KEY);
-            sessionStorage.removeItem(CODE_VERIFIER_KEY);
+          if (identity.parsedIdToken.nonce !== nonceValue) {
             setState((prev) => ({
               ...prev,
               error: '인증 nonce 값이 일치하지 않습니다.',
@@ -309,10 +294,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           };
 
           persistSession(session);
-          sessionStorage.removeItem(STATE_KEY);
-          sessionStorage.removeItem(NONCE_KEY);
-          sessionStorage.removeItem(CODE_VERIFIER_KEY);
-          cleanOAuthParamsFromUrl();
 
           setState({
             token: tokenResponse.access_token,
@@ -323,10 +304,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           });
         } catch (error) {
           console.error('Token exchange failed:', error);
-          cleanOAuthParamsFromUrl();
-          sessionStorage.removeItem(STATE_KEY);
-          sessionStorage.removeItem(NONCE_KEY);
-          sessionStorage.removeItem(CODE_VERIFIER_KEY);
+
           const errorMessage = error instanceof Error ? error.message : '토큰 교환에 실패했습니다.';
           setState((prev) => ({
             ...prev,
