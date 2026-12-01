@@ -36,3 +36,4 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - run: docker build --pull -f backend/Dockerfile -t fromistargram-api:ci .
       - run: docker run --rm --entrypoint node fromistargram-api:ci --version
+      - run: bash nginx/test-thumbnail-revocation.sh
