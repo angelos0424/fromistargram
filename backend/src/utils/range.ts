@@ -1,9 +1,8 @@
 import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
+import { stat, type FileHandle } from 'fs/promises';
 import { FastifyReply } from 'fastify';
 
-export type RangeResponseOptions = {
-  filePath: string;
+export type RangeResponseOptions = ({ filePath: string; file?: never } | { file: FileHandle; filePath?: never }) & {
   rangeHeader?: string;
   mimeType?: string | false;
   cacheControl?: string;
@@ -11,7 +10,11 @@ export type RangeResponseOptions = {
 
 export async function sendFileWithRange(reply: FastifyReply, options: RangeResponseOptions) {
   const { filePath, rangeHeader, mimeType, cacheControl } = options;
-  const stats = await stat(filePath);
+  const file = options.file;
+  const stats = file ? await file.stat() : await stat(filePath!);
+  const streamRange = (range?: { start: number; end: number }) => file
+    ? file.createReadStream(range)
+    : createReadStream(filePath!, range);
   const fileSize = stats.size;
 
   reply.header('Accept-Ranges', 'bytes');
@@ -23,19 +26,20 @@ export async function sendFileWithRange(reply: FastifyReply, options: RangeRespo
 
   if (!rangeHeader) {
     reply.header('Content-Length', fileSize);
-    return reply.send(createReadStream(filePath));
+    return reply.send(streamRange());
   }
 
   const matches = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
   if (!matches) {
     reply.header('Content-Length', fileSize);
-    return reply.send(createReadStream(filePath));
+    return reply.send(streamRange());
   }
 
   const start = matches[1] ? Number.parseInt(matches[1], 10) : 0;
   const end = matches[2] ? Number.parseInt(matches[2], 10) : fileSize - 1;
 
   if (Number.isNaN(start) || Number.isNaN(end) || start > end || end >= fileSize) {
+    await file?.close();
     reply.code(416);
     reply.header('Content-Range', `bytes */${fileSize}`);
     return reply.send();
@@ -47,6 +51,6 @@ export async function sendFileWithRange(reply: FastifyReply, options: RangeRespo
   reply.header('Content-Range', `bytes ${start}-${end}/${fileSize}`);
   reply.header('Content-Length', chunkSize);
 
-  const stream = createReadStream(filePath, { start, end });
+  const stream = streamRange({ start, end });
   return reply.send(stream);
 }
