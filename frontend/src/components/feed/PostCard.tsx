@@ -1,3 +1,4 @@
+import MediaCardBadges from '../common/MediaCardBadges';
 import type { Post } from '../../lib/api/types';
 import { getResponsiveImageProps } from '../../lib/utils/image';
 
@@ -44,14 +45,7 @@ const PostCard = ({ post, accountName, onOpen }: PostCardProps) => {
             미디어 없음
           </div>
         )}
-        <div className="absolute left-2 top-2 flex max-w-[calc(100%-88px)] items-center gap-1 truncate rounded-full bg-gradient-to-r from-[#7EC8FF]/92 to-[#B8A4F0]/92 px-2.5 py-1 text-xs font-bold text-white shadow-[0_4px_14px_rgba(0,0,0,0.18)] backdrop-blur">
-          {post.media.length > 1 ? `+${post.media.length - 1}` : post.type}
-        </div>
-        {postedDate ? (
-          <div className="absolute right-2 top-2 whitespace-nowrap bg-black/48 px-2 py-1 text-[11px] font-bold leading-none text-white shadow-[0_4px_14px_rgba(0,0,0,0.18)] backdrop-blur">
-            {postedDate}
-          </div>
-        ) : null}
+        <MediaCardBadges typeLabel={post.media.length > 1 ? `+${post.media.length - 1}` : post.type} date={postedDate} />
         <div className="absolute bottom-0 left-0 right-0 translate-y-full bg-gradient-to-t from-[#111827] via-[#111827]/88 to-[#111827]/12 px-3 pb-3 pt-12 text-white transition-transform duration-300 group-hover:translate-y-0 group-focus-within:translate-y-0">
           <p className="line-clamp-1 text-[13px] font-bold leading-tight text-white">
             {accountName}
