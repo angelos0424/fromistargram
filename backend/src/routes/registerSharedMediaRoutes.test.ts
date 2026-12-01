@@ -6,13 +6,18 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { multipartPayload, MultipartTestPart, PNG } from '../testUtils/multipart.js';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), findAccount: vi.fn() }));
-vi.mock('../services/sharedMediaService.js', () => ({
-  createSharedMedia: mocks.create,
+const mocks = vi.hoisted(() => ({ create: vi.fn(), transaction: vi.fn(), copyFile: vi.fn(), list: vi.fn(), findAccount: vi.fn() }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  mocks.copyFile.mockImplementation(fs.copyFile);
+  return { ...fs, copyFile: mocks.copyFile };
+});
+vi.mock('../services/sharedMediaService.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/sharedMediaService.js')>(),
   listSharedMedia: mocks.list,
   getSharedMediaById: vi.fn()
 }));
-vi.mock('../db/client.js', () => ({ prisma: { account: { findUnique: mocks.findAccount } } }));
+vi.mock('../db/client.js', () => ({ prisma: { account: { findUnique: mocks.findAccount }, sharedMedia: { create: ({ data }: { data: unknown }) => mocks.create(data) }, $transaction: mocks.transaction } }));
 import { registerSharedMediaRoutes } from './registerSharedMediaRoutes.js';
 import { registerMediaRoutes } from './registerMediaRoutes.js';
 import { registerAdminManualUploadRoutes } from './registerAdminManualUploadRoutes.js';
@@ -28,6 +33,8 @@ beforeEach(async () => {
   vi.stubEnv('UPLOAD_MAX_FILES', '10');
   vi.stubEnv('UPLOAD_MAX_TOTAL_BYTES', String(200 * 1024 * 1024));
   vi.stubEnv('UPLOAD_MAX_CONCURRENT', '2');
+  mocks.transaction.mockReset().mockImplementation((rows) => Promise.all(rows));
+  mocks.copyFile.mockClear();
   mocks.create.mockReset().mockImplementation(async (data) => ({ id: 'shared-id', ...data }));
   mocks.list.mockReset().mockResolvedValue({ data: [], hasMore: false, nextCursor: null, total: 0 });
   mocks.findAccount.mockReset().mockResolvedValue({ id: 'admin-account' });
@@ -197,12 +204,23 @@ describe('public shared uploads', () => {
     }
   });
 
-  it('removes an unpublished file after a database failure and releases admission', async () => {
-    mocks.create.mockRejectedValueOnce(new Error('database unavailable'));
-    expect((await upload([file])).statusCode).toBe(500);
+  it.each(['copy', 'database'])('rolls back the whole batch after a second-file %s failure', async (failure) => {
+    if (failure === 'copy') {
+      const realFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      mocks.copyFile.mockImplementationOnce(realFs.copyFile).mockRejectedValueOnce(new Error('copy failed'));
+    } else {
+      mocks.create.mockResolvedValueOnce({ id: 'first' }).mockRejectedValueOnce(new Error('database unavailable'));
+    }
+    expect((await upload([file, file])).statusCode).toBe(500);
+    if (failure === 'copy') expect(mocks.transaction).not.toHaveBeenCalled();
+    else expect(mocks.transaction).toHaveBeenCalledWith([expect.any(Promise), expect.any(Promise)]);
     const dates = await readdir(path.join(dataRoot, 'uploaded'));
     for (const date of dates) expect(await readdir(path.join(dataRoot, 'uploaded', date))).toEqual([]);
-    expect((await upload([file])).statusCode).toBe(200);
+    const retry = await upload([file, file]);
+    expect(retry.statusCode).toBe(200);
+    const [first, second] = retry.json().data;
+    expect(first.uploadBatchId).toBe(second.uploadBatchId);
+    expect(await readdir(path.join(dataRoot, 'uploaded', dates[0]))).toHaveLength(2);
   });
 
   it('passes a bounded global search and rejects impossible dates', async () => {

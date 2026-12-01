@@ -5,7 +5,8 @@ import { copyFile, mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
-  createSharedMedia,
+  createSharedMediaBatch,
+  type CreateSharedMediaInput,
   listSharedMedia,
   getSharedMediaById
 } from '../services/sharedMediaService.js';
@@ -118,64 +119,73 @@ export async function registerSharedMediaRoutes(app: FastifyInstance): Promise<v
         return sendError(reply, 'Too many simultaneous uploads', 429, 'TOO_MANY_REQUESTS');
       }
       let staged: StagedUpload | undefined;
+      const uncommittedPaths: string[] = [];
       try {
         staged = await stageUpload(request, ['caption', 'accountName']);
         const uploadBatchId = randomUUID();
         const uploadDate = new Date();
         const uploadDir = getUploadPath(uploadDate);
         await mkdir(uploadDir, { recursive: true });
-        const uploadedMedia = [];
+        const inputs: CreateSharedMediaInput[] = [];
         const apiBaseUrl = getApiBaseUrl(request);
         const yyyyMMdd = formatDateToYYYYMMDD(uploadDate);
 
         for (const file of staged.files) {
-          const uniqueFilename = `${randomUUID()}${file.extension}`;
-          const filepath = path.join(uploadDir, uniqueFilename);
+          const filename = `${randomUUID()}${file.extension}`;
+          const filepath = path.join(uploadDir, filename);
           await copyFile(file.filepath, filepath, constants.COPYFILE_EXCL);
-          let media;
-          try {
-            media = await createSharedMedia({
-              filename: uniqueFilename,
-              originalName: file.originalName,
-              mime: file.mime,
-              size: file.size,
-              accountName: staged.fields.accountName,
-              caption: uploadedMedia.length === 0 ? staged.fields.caption : undefined,
-              uploadBatchId,
-              uploadedAt: uploadDate
-            });
-          } catch (error) {
-            await unlink(filepath);
-            throw error;
-          }
-          const mediaUrl = buildUploadedMediaUrl(apiBaseUrl, yyyyMMdd, uniqueFilename);
-          uploadedMedia.push({
+          uncommittedPaths.push(filepath);
+          inputs.push({
+            filename,
+            originalName: file.originalName,
+            mime: file.mime,
+            size: file.size,
+            accountName: staged.fields.accountName,
+            caption: inputs.length === 0 ? staged.fields.caption : undefined,
+            uploadBatchId,
+            uploadedAt: uploadDate
+          });
+        }
+        await staged.cleanup();
+        staged = undefined;
+        const rows = await createSharedMediaBatch(inputs);
+        uncommittedPaths.length = 0;
+        const uploadedMedia = rows.map((media) => {
+          const mediaUrl = buildUploadedMediaUrl(apiBaseUrl, yyyyMMdd, media.filename);
+          return {
             id: media.id,
             filename: media.filename,
             originalName: media.originalName,
             mime: media.mime,
             size: media.size,
-            mediaUrl,
-            thumbnailUrl: buildUploadedThumbnailUrl(apiBaseUrl, yyyyMMdd, uniqueFilename, mediaUrl),
             accountName: media.accountName,
             caption: media.caption,
             uploadBatchId: media.uploadBatchId,
+            mediaUrl,
+            thumbnailUrl: buildUploadedThumbnailUrl(apiBaseUrl, yyyyMMdd, media.filename, mediaUrl),
             uploadedAt: media.uploadedAt.toISOString()
-          });
-        }
-        await staged.cleanup();
-        staged = undefined;
+          };
+        });
         release();
         return sendSuccess(reply, uploadedMedia);
       } catch (error) {
-        await staged?.cleanup();
-        staged = undefined;
-        release();
+        await Promise.all(uncommittedPaths.map(async (filepath) => {
+          try {
+            await unlink(filepath);
+          } catch (cleanupError) {
+            request.log.error({ err: cleanupError, filepath }, 'Could not remove uncommitted upload');
+          }
+        }));
+        try {
+          await staged?.cleanup();
+        } catch (cleanupError) {
+          request.log.error({ err: cleanupError }, 'Could not remove upload staging directory');
+        } finally {
+          release();
+        }
         if (error instanceof UploadError) return sendError(reply, error.message, error.statusCode, error.code);
         app.log.error(error, 'Failed to upload files');
         return sendError(reply, 'Failed to upload files');
-      } finally {
-        try { await staged?.cleanup(); } finally { release(); }
       }
     }
   );
