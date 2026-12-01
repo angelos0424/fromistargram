@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import type { Account } from '../../lib/api/types';
-import type { DateRange } from '../../state/uiStore';
+import type { Account, PostPlatform } from '../../lib/api/types';
+import type { DateRange } from '../../lib/url/feedSearchParams';
 import UploadModal from '../common/UploadModal';
 
 interface FiltersPanelProps {
   dateRange: DateRange;
   onDateRangeChange: (range: DateRange) => void;
+  platform: PostPlatform | null;
+  onPlatformChange?: (platform: PostPlatform | null) => void;
   onReset: () => void;
   activeAccount: Account | null;
 }
@@ -13,6 +15,8 @@ interface FiltersPanelProps {
 const FiltersPanel = ({
   dateRange,
   onDateRangeChange,
+  platform,
+  onPlatformChange,
   onReset,
   activeAccount
 }: FiltersPanelProps) => {
@@ -48,6 +52,23 @@ const FiltersPanel = ({
           className="w-[9.5rem] bg-transparent text-sm font-medium text-[#2D3748] ui-input"
         />
       </label>
+      {onPlatformChange && (
+        <label className="flex items-center gap-2 rounded-full border border-white/70 bg-white/75 px-3 py-1.5 text-xs font-semibold text-[#465264]">
+          플랫폼
+          <select
+            className="ui-input bg-transparent text-sm font-semibold text-[#2D3748]"
+            value={platform ?? ''}
+            onChange={(event) => {
+              const value = event.target.value;
+              onPlatformChange(value === 'instagram' || value === 'x' ? value : null);
+            }}
+          >
+            <option value="">전체</option>
+            <option value="instagram">Instagram</option>
+            <option value="x">X</option>
+          </select>
+        </label>
+      )}
       {activeAccount ? (
         <span className="rounded-full bg-gradient-to-r from-[#FFD4E5] to-[#D4E4FF] px-3 py-1.5 text-sm font-bold text-[#2D3748] shadow-[0_4px_14px_rgba(184,164,240,0.16)]">
           @{activeAccount.username ?? activeAccount.id}

@@ -121,7 +121,7 @@ const AccountStrip = ({
     return (
       <div className="rounded-2xl border border-dashed border-white/70 bg-white/58 px-4 py-3 text-center shadow-[0_8px_24px_rgba(45,55,72,0.06)]">
         <p className="text-sm text-[#7B8794]">
-          연결된 Instagram 계정이 없습니다.<br />
+          연결된 계정이 없습니다.<br />
           관리자에서 계정 데이터를 먼저 준비해 주세요.
         </p>
       </div>

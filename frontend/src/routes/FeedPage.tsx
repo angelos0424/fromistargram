@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   useLocation,
   useNavigate,
   useParams,
   useSearchParams
 } from 'react-router-dom';
-import { useShallow } from 'zustand/shallow';
 import AccountStrip from '../components/account/AccountStrip';
 import FiltersPanel from '../components/filter/FiltersPanel';
 import AppShell from '../components/layout/AppShell';
@@ -14,15 +13,17 @@ import PostGrid from '../components/feed/PostGrid';
 import PostModal from '../components/feed/PostModal';
 import SharedMediaGrid from '../components/shared/SharedMediaGrid';
 import SharedMediaModal from '../components/shared/SharedMediaModal';
-import { useFeedUiStore, type DateRange } from '../state/uiStore';
 import {
   mergeFeedSearchParams,
-  parseFeedSearchParams
+  parseFeedSearchParams,
+  type FeedSearchParamsState
 } from '../lib/url/feedSearchParams';
 import { useQuery } from '@tanstack/react-query';
 import { CLIENT_KEY, detailPost, listAccount, listPost, listSharedMedia } from '../lib/api/client';
 import type { SharedMedia } from '../lib/api/types';
 import SeoHead from '../components/common/SeoHead';
+
+const pageSize = 12;
 
 type SortOrder = 'newest' | 'oldest';
 
@@ -37,73 +38,22 @@ const FeedPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { postId: routePostId } = useParams<{ postId?: string }>();
-  const [
-    selectedAccountId,
-    setSelectedAccountId,
-    dateRange,
-    setDateRange,
-    page,
-    pageSize,
-    type,
-    setPage,
-    setType,
-    resetFilters,
-    hydrateFromQuery
-  ] = useFeedUiStore(
-    useShallow((state) => [
-      state.selectedAccountId,
-      state.setSelectedAccountId,
-      state.dateRange,
-      state.setDateRange,
-      state.page,
-      state.pageSize,
-      state.type,
-      state.setPage,
-      state.setType,
-      state.resetFilters,
-      state.hydrateFromQuery
-    ])
-  );
-
   const [searchParams, setSearchParams] = useSearchParams();
+  const { accountId: selectedAccountId, dateRange, page, type, platform } = useMemo(
+    () => parseFeedSearchParams(searchParams),
+    [searchParams]
+  );
+  const updateFilters = useCallback((changes: Partial<FeedSearchParamsState>, replace = true) => {
+    setSearchParams(
+      (current) => mergeFeedSearchParams(current, { ...parseFeedSearchParams(current), ...changes }),
+      { replace }
+    );
+  }, [setSearchParams]);
   const activePostId = routePostId ?? null;
   const [activeMediaGroup, setActiveMediaGroup] = useState<SharedMedia[] | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [gridColumns, setGridColumns] = useState(3);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
-
-  const parsedParams = useMemo(
-    () => parseFeedSearchParams(searchParams),
-    [searchParams]
-  );
-
-  useEffect(() => {
-    hydrateFromQuery({
-      selectedAccountId: parsedParams.accountId,
-      dateRange: parsedParams.dateRange,
-      page: parsedParams.page,
-      type: parsedParams.type
-    });
-  }, [parsedParams, hydrateFromQuery]);
-
-  useEffect(() => {
-    setSearchParams(
-      (prev) => {
-        const next = mergeFeedSearchParams(prev, {
-          accountId: selectedAccountId,
-          dateRange,
-          page,
-          type
-        });
-
-        const prevString = prev.toString();
-        const nextString = next.toString();
-
-        return nextString === prevString ? prev : next;
-      },
-      { replace: true }
-    );
-  }, [selectedAccountId, dateRange, page, type, setSearchParams]);
 
   useEffect(() => {
     if (!accounts.length) {
@@ -114,9 +64,9 @@ const FeedPage = () => {
       selectedAccountId &&
       !accounts.some((account) => account.id === selectedAccountId)
     ) {
-      setSelectedAccountId(accounts[0]?.id ?? null);
+      updateFilters({ accountId: accounts[0]?.id ?? null, page: 1 });
     }
-  }, [accounts, selectedAccountId, setSelectedAccountId]);
+  }, [accounts, selectedAccountId, updateFilters]);
 
   const query = useMemo(
     () => ({
@@ -125,11 +75,12 @@ const FeedPage = () => {
       to: dateRange.to ?? undefined,
       page,
       pageSize,
+      platform: platform ?? undefined,
       type: type === 'All' || type === 'Shared' ? undefined : type,
       sort: sortOrder,
       search: searchTerm.trim() || undefined
     }),
-    [selectedAccountId, dateRange, page, pageSize, type, sortOrder, searchTerm]
+    [selectedAccountId, dateRange, page, platform, type, sortOrder, searchTerm]
   );
 
   const { data: feedResponse, isLoading: feedLoading, error: feedError, refetch: refetchFeed } = useQuery({
@@ -202,27 +153,11 @@ const FeedPage = () => {
   const displayedTotal = type === 'Shared' ? totalSharedGroups : totalPosts;
   const listError = type === 'Shared' ? sharedMediaError : feedError;
 
-  const handleAccountSelect = (accountId: string | null) => {
-    setSelectedAccountId(accountId);
-    setPage(1);
-  };
-
-  const handleDateRangeChange = (range: DateRange) => {
-    setDateRange(range);
-    setPage(1);
-  };
-
   const handleResetAll = () => {
-    resetFilters();
+    updateFilters({ accountId: null, dateRange: { from: null, to: null }, page: 1, platform: null, type: 'All' });
     setSearchTerm('');
     setGridColumns(3);
     setSortOrder('newest');
-    setPage(1);
-  };
-
-  const handleSortOrderChange = (nextSortOrder: SortOrder) => {
-    setSortOrder(nextSortOrder);
-    setPage(1);
   };
 
   const handleOpenPost = (postId: string) => {
@@ -294,7 +229,7 @@ const FeedPage = () => {
       return modalPost.caption || 'No caption';
     }
     if (activeAccount) {
-      return `${activeAccount.username}의 인스타그램 게시물을 확인하세요.`;
+      return `${activeAccount.username}의 게시물을 확인하세요.`;
     }
     return undefined;
   }, [modalPost, activeAccount]);
@@ -316,23 +251,28 @@ const FeedPage = () => {
           onGridColumnsChange={setGridColumns}
           onSearchTermChange={(value) => {
             setSearchTerm(value);
-            setPage(1);
+            updateFilters({ page: 1 });
           }}
-          onSortOrderChange={handleSortOrderChange}
+          onSortOrderChange={(order) => {
+            setSortOrder(order);
+            updateFilters({ page: 1 });
+          }}
         />
       }
       accountStrip={
         <AccountStrip
           accounts={accounts}
           selectedAccountId={selectedAccountId}
-          onSelect={handleAccountSelect}
+          onSelect={(accountId) => updateFilters({ accountId, page: 1 })}
           isLoading={accountsLoading}
         />
       }
       filters={
         <FiltersPanel
           dateRange={dateRange}
-          onDateRangeChange={handleDateRangeChange}
+          onDateRangeChange={(range) => updateFilters({ dateRange: range, page: 1 })}
+          platform={platform}
+          onPlatformChange={type === 'Shared' ? undefined : (next) => updateFilters({ platform: next, page: 1 }, false)}
           onReset={handleResetAll}
           activeAccount={activeAccount}
         />
@@ -341,10 +281,7 @@ const FeedPage = () => {
         <ArchiveUtilityBar
           total={displayedTotal}
           activeType={type}
-          onTypeChange={(nextType) => {
-            setType(nextType);
-            setPage(1);
-          }}
+          onTypeChange={(nextType) => updateFilters({ type: nextType, page: 1 })}
         />
       }
     >
@@ -382,7 +319,7 @@ const FeedPage = () => {
           page={page}
           pageSize={pageSize}
           total={type === 'Shared' ? totalSharedGroups : totalPosts}
-          onChange={setPage}
+          onChange={(nextPage) => updateFilters({ page: nextPage })}
         />}
       </div>
       <PostModal

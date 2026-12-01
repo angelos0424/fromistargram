@@ -9,7 +9,7 @@ interface SeoHeadProps {
 }
 
 const DEFAULT_TITLE = 'Fromistargram Viewer';
-const DEFAULT_DESCRIPTION = '프로미스나인(fromis_9)의 인스타그램 게시물을 모아보는 팬 사이트입니다. 최신 피드와 스토리 업데이트를 확인하세요.';
+const DEFAULT_DESCRIPTION = '프로미스나인(fromis_9)의 SNS 게시물을 모아보는 팬 사이트입니다. 최신 피드와 스토리 업데이트를 확인하세요.';
 const DEFAULT_IMAGE = '/og-image.svg';
 
 const SeoHead = ({ title, description, image, url }: SeoHeadProps) => {

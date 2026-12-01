@@ -1,3 +1,4 @@
+import PostPlatformIcon from '../post/PostPlatformIcon';
 import type { Post } from '../../lib/api/types';
 import { getResponsiveImageProps } from '../../lib/utils/image';
 
@@ -58,7 +59,7 @@ const PostCard = ({ post, accountName, onOpen }: PostCardProps) => {
           </p>
           <div className="my-2 h-px bg-white/42" />
           <p className="line-clamp-4 text-[13px] leading-snug">
-            {caption}
+            <PostPlatformIcon platform={post.platform} />{caption}
           </p>
         </div>
       </button>
