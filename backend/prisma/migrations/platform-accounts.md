@@ -6,6 +6,27 @@
 pnpm exec prisma db execute --schema prisma/schema.prisma --file prisma/migrations/add_post_platform.sql && pnpm exec prisma db execute --schema prisma/schema.prisma --file prisma/migrations/separate_platform_accounts.sql
 ```
 
+### Coolify에서 현재 API 컨테이너로 적용
+
+병합 전 `Terminal → api`에는 계정 분리 SQL이 아직 없습니다. 운영 DB 백업이 완료되면 같은 터미널에서 아래 블록을 실행합니다. PR #114에서 검증한 커밋의 SQL 두 개를 임시 폴더에 모두 받은 뒤, 컨테이너에 설치된 Prisma로 순서대로 적용합니다.
+
+```sh
+(
+  set -e
+  cd /workspace/backend
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  base=https://raw.githubusercontent.com/angelos0424/fromistargram/245268cf1c540205c77aba3073606d3bf6def9e8/backend/prisma/migrations
+  for sql in add_post_platform.sql separate_platform_accounts.sql; do
+    wget -O "$dir/$sql" "$base/$sql"
+  done
+  for sql in add_post_platform.sql separate_platform_accounts.sql; do
+    ./node_modules/.bin/prisma db execute --schema prisma/schema.prisma --file "$dir/$sql"
+  done
+  echo 'DB 마이그레이션 완료'
+)
+```
+
 두 SQL 모두 재실행할 수 있습니다. Instagram 게시물만 있으면 추가 입력은 필요 없습니다. 기존 Instagram 계정 ID, 게시물 링크, 프로필, 하이라이트와 원본 파일 경로가 유지됩니다. `prisma db push`로 새 DB를 만든 경우에도 두 번째 SQL이 계정 ID와 플랫폼의 일치를 검사하는 제약을 추가합니다. 배포 후 `/api/accounts`와 `/api/posts`가 200으로 응답하고 각 계정과 게시물에 `platform`이 포함되는지 확인합니다.
 
 이전 버전에서 이미 X 게시물을 저장했다면 원래 `accountId`는 파일이 있는 폴더만 알려 줍니다. 먼저 `add_post_platform.sql`을 적용한 뒤 아래 쿼리로 확인할 게시물을 조회합니다.
