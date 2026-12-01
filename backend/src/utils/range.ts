@@ -24,21 +24,18 @@ export async function sendFileWithRange(reply: FastifyReply, options: RangeRespo
     reply.type(mimeType);
   }
 
-  if (!rangeHeader) {
+  // Multiple byte ranges are optional. Serve the complete representation if the
+  // header isn't a single byte range we support.
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader?.trim() ?? '');
+  if (!match || (!match[1] && !match[2])) {
     reply.header('Content-Length', fileSize);
     return reply.send(streamRange());
   }
 
-  const matches = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
-  if (!matches) {
-    reply.header('Content-Length', fileSize);
-    return reply.send(streamRange());
-  }
-
-  const start = matches[1] ? Number.parseInt(matches[1], 10) : 0;
-  const end = matches[2] ? Number.parseInt(matches[2], 10) : fileSize - 1;
-
-  if (Number.isNaN(start) || Number.isNaN(end) || start > end || end >= fileSize) {
+  const [, first, last] = match;
+  const start = first ? Number(first) : Math.max(0, fileSize - Number(last));
+  const end = first && last ? Math.min(Number(last), fileSize - 1) : fileSize - 1;
+  if (start > end) {
     await file?.close();
     reply.code(416);
     reply.header('Content-Range', `bytes */${fileSize}`);

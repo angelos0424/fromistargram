@@ -84,6 +84,8 @@ const SharedMediaModal = ({
   const hasContent = Boolean(mediaGroup) && mediaGroup!.length > 0;
   const primaryItem = hasContent ? mediaGroup![0] : null;
 
+  const caption = mediaGroup?.find((item) => item.caption?.trim())?.caption;
+
   return (
     <Dialog isOpen={isOpen} onClose={onClose} labelledBy="shared-media-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-gradient-to-br from-[rgba(255,212,229,0.3)] via-[rgba(212,228,255,0.3)] to-[rgba(228,212,255,0.3)] px-3 py-4 backdrop-blur-[12px] sm:items-center sm:px-6 sm:py-8 dark:bg-black/70 dark:backdrop-blur"
@@ -137,9 +139,9 @@ const SharedMediaModal = ({
                         : 'overflow-hidden text-ellipsis [display:-webkit-box] [-webkit-line-clamp:6] [-webkit-box-orient:vertical]'
                         }`}
                     >
-                      {primaryItem.caption || '설명이 없습니다.'}
+                      {caption || '설명이 없습니다.'}
                     </div>
-                    {(primaryItem.caption?.length ?? 0) > 160 ? (
+                    {(caption?.length ?? 0) > 160 ? (
                       <button
                         type="button"
                         className="text-xs text-[#7EC8FF] underline underline-offset-4 hover:text-[#A8D8FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7EC8FF] dark:text-brand-200 dark:hover:text-brand-100 dark:focus-visible:ring-brand-400"

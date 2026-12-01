@@ -33,22 +33,12 @@ export interface ListSharedMediaParams {
   search?: string;
 }
 
-export async function createSharedMedia(input: CreateSharedMediaInput) {
-  return await prisma.sharedMedia.create({
-    data: {
-      filename: input.filename,
-      originalName: input.originalName,
-      mime: input.mime,
-      size: input.size,
-      width: input.width,
-      height: input.height,
-      duration: input.duration,
-      accountName: input.accountName,
-      caption: input.caption,
-      uploadBatchId: input.uploadBatchId,
-      uploadedAt: input.uploadedAt
-    }
-  });
+export function createSharedMedia(input: CreateSharedMediaInput) {
+  return prisma.sharedMedia.create({ data: input });
+}
+
+export function createSharedMediaBatch(inputs: CreateSharedMediaInput[]): Promise<SharedMedia[]> {
+  return prisma.$transaction(inputs.map(createSharedMedia));
 }
 
 export async function listSharedMedia(params: ListSharedMediaParams) {
@@ -175,7 +165,8 @@ async function listSharedMediaGroups({
   const pageItems = pageGroupKeys.length
     ? await prisma.sharedMedia.findMany({
         where: pageWhere,
-        orderBy: [{ uploadedAt: sortDirection }, { id: sortDirection }]
+        // Feed sorting orders groups. A group's cover and carousel stay stable.
+        orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }]
       })
     : [];
 

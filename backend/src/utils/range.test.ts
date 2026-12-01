@@ -63,7 +63,25 @@ describe('sendFileWithRange', () => {
     expect(response.headers['content-range']).toBe('bytes 2-5/10');
   });
 
-  it('returns 416 for invalid ranges', async () => {
+  it.each([
+    ['bytes=-3', 'hij', 'bytes 7-9/10'],
+    ['bytes=-99', 'abcdefghij', 'bytes 0-9/10'],
+    ['bytes=8-99', 'ij', 'bytes 8-9/10'],
+    ['bytes=8-', 'ij', 'bytes 8-9/10']
+  ])('returns the requested bytes and headers for %s', async (range, body, contentRange) => {
+    const { dir, filePath } = await createTempFile(Buffer.from('abcdefghij'));
+    tempDir = dir;
+    app.get('/media', (request, reply) =>
+      sendFileWithRange(reply, { filePath, rangeHeader: request.headers.range })
+    );
+    const response = await app.inject({ url: '/media', headers: { range } });
+    expect(response.statusCode).toBe(206);
+    expect(response.headers['content-range']).toBe(contentRange);
+    expect(response.headers['content-length']).toBe(String(body.length));
+    expect(response.body).toBe(body);
+  });
+
+  it.each(['bytes=999-20', 'bytes=10-', 'bytes=-0'])('returns 416 for %s', async (range) => {
     const { dir, filePath } = await createTempFile(Buffer.from('abcdefghij', 'utf-8'));
     tempDir = dir;
     app.get('/media', async (request, reply) =>
@@ -73,9 +91,10 @@ describe('sendFileWithRange', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/media',
-      headers: { range: 'bytes=999-20' }
+      headers: { range }
     });
 
     expect(response.statusCode).toBe(416);
+    expect(response.headers['content-range']).toBe('bytes */10');
   });
 });

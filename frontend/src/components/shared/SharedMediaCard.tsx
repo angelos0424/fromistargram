@@ -12,7 +12,7 @@ const SharedMediaCard = ({ mediaGroup, onClick }: SharedMediaCardProps) => {
 	const thumbnailUrl = media.thumbnailUrl || media.mediaUrl;
 	const count = mediaGroup.length;
 	const accountName = media.accountName || 'Other';
-	const caption = media.caption || media.originalName;
+	const caption = mediaGroup.find((item) => item.caption?.trim())?.caption || media.originalName;
 	const uploadedDate = (() => {
 		const date = new Date(media.uploadedAt);
 		if (Number.isNaN(date.getTime())) {
