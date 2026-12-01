@@ -25,6 +25,7 @@ export interface AccountProfilePicture {
 
 export interface AccountSummary {
   id: string;
+  platform: PostPlatform;
   latestProfilePicUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -66,6 +67,7 @@ export interface Post {
   platform?: PostPlatform;
   id: string;
   accountId: string;
+  mediaAccountId?: string;
   caption: string | null;
   postedAt: string;
   hasText: boolean;

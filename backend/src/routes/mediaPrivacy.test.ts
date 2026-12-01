@@ -7,7 +7,14 @@ import { registerImageProxyRoutes } from './imageProxy.js';
 import { registerMediaRoutes } from './registerMediaRoutes.js';
 
 vi.mock('../db/client.js', () => ({
-  prisma: { media: { findMany: async () => [{ post: { accountId: 'account' } }] }, profilePic: { findMany: async () => [] } }
+  prisma: {
+    media: { findMany: async ({ where }: { where: { filename: string } }) => [{
+      post: where.filename === 'legacy.jpg'
+        ? { accountId: 'x:studio', legacyMediaAccountId: 'account' }
+        : { accountId: 'account', legacyMediaAccountId: null }
+    }] },
+    profilePic: { findMany: async () => [] }
+  }
 }));
 
 describe('public media privacy', () => {
@@ -44,6 +51,22 @@ describe('public media privacy', () => {
       expect(res.headers['content-type']).toBe('image/jpeg');
       expect(res.body).toBe('photo');
     }
+  });
+
+  it('keeps migrated X files readable and resolves new X originals and thumbnails in their own directory', async () => {
+    await writeFile(path.join(root, 'source/account/legacy.jpg'), 'legacy');
+    await mkdir(path.join(root, 'source/x:studio'));
+    await writeFile(path.join(root, 'source/x:studio/photo.jpg'), 'x photo');
+    const legacy = await app.inject('/api/media/by-filename/legacy.jpg');
+    expect(legacy.statusCode).toBe(200);
+    expect(legacy.body).toBe('legacy');
+    const original = await app.inject('/api/media/x%3Astudio/photo.jpg');
+    expect(original.statusCode).toBe(200);
+    expect(original.body).toBe('x photo');
+    const thumbnail = await app.inject('/api/image-proxy/source/x%3Astudio/photo.jpg');
+    expect(thumbnail.statusCode).toBe(302);
+    const uri = new URL(String(thumbnail.headers.location)).pathname;
+    expect((await app.inject({ url: '/internal/thumbnail-access', headers: { 'x-thumbnail-uri': uri } })).statusCode).toBe(204);
   });
 
   it('blocks sidecars, symlinked files, directories and accounts on original and thumbnail paths', async () => {

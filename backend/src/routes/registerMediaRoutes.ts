@@ -31,9 +31,9 @@ async function resolveAccountForFilename(filename: string): Promise<{ accountId:
   const [mediaMatches, profilePicMatches] = await Promise.all([
     (prisma.media as any).findMany({
       where: { filename },
-      select: { post: { select: { accountId: true } } },
+      select: { post: { select: { accountId: true, legacyMediaAccountId: true } } },
       take: 2
-    }) as Promise<{ post: { accountId: string } }[]>,
+    }) as Promise<{ post: { accountId: string; legacyMediaAccountId: string | null } }[]>,
     (prisma.profilePic as any).findMany({
       where: { filename },
       select: { accountId: true },
@@ -42,7 +42,7 @@ async function resolveAccountForFilename(filename: string): Promise<{ accountId:
   ]);
 
   const accountIds = [
-    ...mediaMatches.map((match) => match.post.accountId),
+    ...mediaMatches.map(({ post }) => post.legacyMediaAccountId ?? post.accountId),
     ...profilePicMatches.map((match) => match.accountId)
   ];
 

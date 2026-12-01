@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { Account, Post } from '../../lib/api/types';
+import { accountHandle } from '../../lib/account';
 import PostCard from './PostCard';
 
 interface PostGridProps {
@@ -51,7 +52,7 @@ const PostGrid = ({
     <div className="archive-grid" style={gridStyle}>
       {posts.map((post) => {
         const account = accountsById.get(post.accountId);
-        const accountName = account?.displayName ?? account?.username ?? post.accountId;
+        const accountName = account?.displayName ?? account?.username ?? accountHandle(post.accountId);
 
         return (
           <PostCard

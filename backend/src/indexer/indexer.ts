@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import { prisma } from '../db/client.js';
 import { clearCache } from '../utils/cache.js';
 import { resolveSourceRoot } from '../utils/sourceRoot.js';
-import { scanDataRoot } from './fileSystemScanner.js';
+import { scanDataRoot, type LegacyFileExclusions } from './fileSystemScanner.js';
 import { IndexedPost, IndexerSnapshot } from './types.js';
 import { parsePostId } from './postIdentity.js';
 
@@ -80,7 +80,7 @@ function serializeExistingPost(post: {
   });
 }
 
-export async function buildSnapshot(options: IndexerOptions = {}): Promise<IndexerSnapshot> {
+export async function buildSnapshot(options: IndexerOptions = {}, excludedMedia?: LegacyFileExclusions): Promise<IndexerSnapshot> {
   const dataRoot = options.dataRoot ?? resolveSourceRoot();
   const resolvedRoot = path.resolve(dataRoot);
 
@@ -94,7 +94,7 @@ export async function buildSnapshot(options: IndexerOptions = {}): Promise<Index
     throw new Error(`Indexer data root is not accessible: ${resolvedRoot} (${reason})`);
   }
 
-  return scanDataRoot(resolvedRoot);
+  return scanDataRoot(resolvedRoot, excludedMedia);
 }
 
 export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise<IndexerResult> {
@@ -116,9 +116,10 @@ export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise
     const latestProfilePicUrl = account.profilePictures.at(-1)?.filename ?? null;
 
     await prisma.account.upsert({
-      where: { id: account.id },
+      where: { id: account.id, platform: 'instagram' },
       create: {
         id: account.id,
+        platform: 'instagram',
         latestProfilePicUrl,
         lastIndexedAt: now,
         updatedAt: now
@@ -376,6 +377,35 @@ export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise
 }
 
 export async function indexFileSystem(options: IndexerOptions = {}): Promise<IndexerResult> {
-  const snapshot = await buildSnapshot(options);
+  // Old X originals stay in their original archive directory after the account migration.
+  // Exclude only files without a corresponding Instagram owner in that directory.
+  const legacyMedia = await prisma.$queryRaw<{ directory: string; filename: string; keepSidecars: boolean }[]>`
+    SELECT DISTINCT x."legacyMediaAccountId" AS directory, m.filename,
+      EXISTS (
+        SELECT FROM "Post" ig
+        WHERE ig."accountId" = x."legacyMediaAccountId" AND ig.platform = 'instagram'
+          AND to_char(ig."postedAt", 'YYYY-MM-DD_HH24-MI-SS') = left(m.filename, 19)
+      ) AS "keepSidecars"
+    FROM "Post" x JOIN "Media" m ON m."postId" = x.id
+    WHERE x.platform = 'x' AND x."legacyMediaAccountId" IS NOT NULL
+      AND NOT EXISTS (
+        SELECT FROM "Post" ig JOIN "Media" shared ON shared."postId" = ig.id
+        WHERE ig."accountId" = x."legacyMediaAccountId" AND ig.platform = 'instagram' AND shared.filename = m.filename
+      )
+      AND NOT EXISTS (
+        SELECT FROM "ProfilePic" pic WHERE pic."accountId" = x."legacyMediaAccountId" AND pic.filename = m.filename
+      )
+      AND NOT EXISTS (
+        SELECT FROM "Highlight" h JOIN "HighlightMedia" hm ON hm."highlightId" = h.id
+        WHERE h."accountId" = x."legacyMediaAccountId" AND hm.filename = m.filename
+      )
+  `;
+  const excludedByDirectory = new Map<string, Map<string, boolean>>();
+  for (const { directory, filename, keepSidecars } of legacyMedia) {
+    const files = excludedByDirectory.get(directory) ?? new Map<string, boolean>();
+    files.set(filename, keepSidecars);
+    excludedByDirectory.set(directory, files);
+  }
+  const snapshot = await buildSnapshot(options, excludedByDirectory);
   return syncSnapshotToDatabase(snapshot);
 }

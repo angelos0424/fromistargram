@@ -1,4 +1,5 @@
 import type { Account } from '../../lib/api/types';
+import { accountLabel } from '../../lib/account';
 
 interface AccountStripProps {
   accounts: Account[];
@@ -16,11 +17,14 @@ const AccountChip = ({
   isActive: boolean;
   onClick: () => void;
 }) => {
+  const handle = account.username ?? account.id;
+  const label = accountLabel(account.platform, handle);
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={isActive}
+      aria-label={account.displayName && account.displayName !== handle ? `${account.displayName}, ${label}` : label}
       className={`group inline-flex min-h-14 min-w-[160px] shrink-0 items-center gap-3 rounded-full border py-2 pl-2 pr-4 text-left transition duration-200 ${isActive
         ? 'border-white/80 ui-pastel-action shadow-[0_10px_26px_rgba(126,200,255,0.36)]'
         : 'border-white/70 bg-white/78 text-[#2D3748] shadow-[0_5px_18px_rgba(45,55,72,0.06)] hover:-translate-y-0.5 hover:border-[#7EC8FF]/70 hover:bg-white hover:shadow-[0_10px_26px_rgba(126,200,255,0.18)]'
@@ -35,24 +39,24 @@ const AccountChip = ({
         {account.latestProfilePicUrl ? (
           <img
             src={account.latestProfilePicUrl ?? undefined}
-            alt={account.displayName ?? account.username ?? account.id}
+            alt=""
             className="h-full w-full rounded-full object-cover"
             loading="lazy"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#FFD4E5] to-[#D4E4FF]">
-            <span className="text-sm font-bold text-[#2D3748]">
-              {account.displayName?.[0]?.toUpperCase() ?? account.username?.[0]?.toUpperCase() ?? 'A'}
+            <span aria-hidden="true" className="text-sm font-bold text-[#2D3748]">
+              {(account.displayName || handle)[0]?.toUpperCase()}
             </span>
           </div>
         )}
       </div>
       <span className="flex min-w-0 flex-col">
         <span className="max-w-[7rem] truncate text-sm font-extrabold text-[#2D3748]">
-          {account.displayName ?? account.username ?? account.id}
+          {account.displayName ?? handle}
         </span>
-        <span className="max-w-[7rem] truncate text-xs font-semibold text-[#2D3748]">
-          @{account.username ?? account.id}
+        <span className="max-w-[12rem] truncate text-xs font-semibold text-[#2D3748]">
+          {label}
         </span>
       </span>
     </button>
@@ -121,8 +125,7 @@ const AccountStrip = ({
     return (
       <div className="rounded-2xl border border-dashed border-white/70 bg-white/58 px-4 py-3 text-center shadow-[0_8px_24px_rgba(45,55,72,0.06)]">
         <p className="text-sm text-[#7B8794]">
-          연결된 계정이 없습니다.<br />
-          관리자에서 계정 데이터를 먼저 준비해 주세요.
+          표시할 계정이 없습니다.
         </p>
       </div>
     );

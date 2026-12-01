@@ -32,6 +32,37 @@ afterEach(async () => {
 });
 
 describe('scanDataRoot profile photos', () => {
+  it('only indexes the Instagram directory when both platforms have the same handle', async () => {
+    const root = await createDataRoot();
+    for (const id of ['studio', 'x:studio']) {
+      await mkdir(path.join(root, id));
+      await writeStoryItem(path.join(root, id), '2026-05-14_14-30-00', id, id);
+    }
+    const { accounts } = await scanDataRoot(root);
+    expect(accounts.map((account) => account.id)).toEqual(['studio']);
+    expect(accounts[0].posts.map((post) => post.caption)).toEqual(['studio']);
+  });
+
+  it('keeps Instagram-owned archive files and skips migrated X-only media and sidecars', async () => {
+    const root = await createDataRoot();
+    const dir = path.join(root, 'studio');
+    await mkdir(dir);
+    const xOnly = '2026-05-14_13-00-00';
+    const shared = '2026-05-14_14-00-00';
+    const textOnly = '2026-05-14_15-00-00';
+    await writeStoryItem(dir, xOnly, 'x archive', 'X sidecar');
+    await writeStoryItem(dir, shared, 'shared archive', 'shared sidecar');
+    await writeFile(path.join(dir, `${textOnly}_UTC.jpg`), 'x media');
+    await writeFile(path.join(dir, `${textOnly}_UTC.txt`), 'existing Instagram text');
+    const exclusions = new Map([['studio', new Map([
+      [`${xOnly}_UTC.jpg`, false],
+      [`${textOnly}_UTC.jpg`, true]
+    ])]]);
+    const { accounts } = await scanDataRoot(root, exclusions);
+    expect(accounts[0].posts.map((post) => [post.caption, post.media.map((item) => item.filename)]))
+      .toEqual([['existing Instagram text', []], ['shared sidecar', [`${shared}_UTC.jpg`]]]);
+  });
+
   it('indexes profile-photo filenames without creating post media', async () => {
     const dataRoot = await createDataRoot();
     const accountDir = path.join(dataRoot, 'openai');

@@ -5,9 +5,11 @@ import { HelmetProvider } from 'react-helmet-async';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FeedPage from '../FeedPage';
 import { detailPost, listAccount, listPost, listSharedMedia } from '../../lib/api/client';
-import type { Post } from '../../lib/api/types';
+import type { Account, Post } from '../../lib/api/types';
 vi.mock('../../lib/api/client', () => ({ CLIENT_KEY: 'client', listAccount: vi.fn(), listPost: vi.fn(), listSharedMedia: vi.fn(), detailPost: vi.fn(), uploadSharedMedia: vi.fn() }));
 const fixture: Post = { id: 'match', accountId: 'account', caption: '다른 페이지의 검색 대상', textContent: null, media: [], tags: [], type: 'Post', hasText: true, postedAt: '2026-10-23T00:00:00Z' };
+const instagram: Account = { id: 'studio', platform: 'instagram', username: 'studio', displayName: 'Instagram 프로필', latestProfilePicUrl: '/ig.jpg', createdAt: '', updatedAt: '', lastIndexedAt: null, postCount: 1 };
+const xAccount: Account = { ...instagram, id: 'x:studio', platform: 'x', displayName: 'X 프로필', latestProfilePicUrl: '/x.jpg' };
 const renderFeed = (entry = '/') => {
   const router = createMemoryRouter([
     { path: '/', element: <FeedPage /> },
@@ -70,7 +72,7 @@ describe('FeedPage server search and errors', () => {
     { platform: undefined, label: 'Instagram', accountLink: 'https://www.instagram.com/sample/' },
     { platform: 'x' as const, label: 'X', accountLink: 'https://x.com/sample' }
   ])('prefixes the card and linked caption with the $label icon', async ({ platform, label, accountLink }) => {
-    const post = { ...fixture, platform, caption: null, textContent: '@sample 테스트 본문' };
+    const post = { ...fixture, platform, accountId: platform === 'x' ? 'x:account' : 'account', caption: null, textContent: '@sample 테스트 본문' };
     vi.mocked(listPost).mockResolvedValue({ success: true, data: [post] });
     vi.mocked(detailPost).mockResolvedValue({ success: true, data: post });
     const search = platform ? '?platform=x' : '';
@@ -85,6 +87,44 @@ describe('FeedPage server search and errors', () => {
     expect(router.state.location.search).toBe(search);
     const card = await screen.findByRole('article');
     expect(within(card).getByRole('img', { name: label + ' 게시물' }).parentElement).toHaveTextContent('@sample 테스트 본문');
+  });
+
+  it('keeps accounts with identical handles independent when switching platforms or restoring a link', async () => {
+    vi.mocked(listAccount).mockResolvedValue({ success: true, data: [instagram, xAccount] });
+    const router = renderFeed('/?account=studio&page=2');
+    const igChip = await screen.findByRole('button', { name: 'Instagram 프로필, Instagram · @studio' });
+    expect(igChip).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'X 프로필, X · @studio' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.change(screen.getByRole('combobox', { name: '플랫폼' }), { target: { value: 'x' } });
+    await waitFor(() => expect(listPost).toHaveBeenLastCalledWith(expect.objectContaining({ platform: 'x', accountId: undefined, page: 1 })));
+    expect(screen.queryByRole('button', { name: 'Instagram 프로필, Instagram · @studio' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'X 프로필, X · @studio' }));
+    await waitFor(() => expect(listPost).toHaveBeenLastCalledWith(expect.objectContaining({ platform: 'x', accountId: 'x:studio' })));
+    expect(new URLSearchParams(router.state.location.search).get('account')).toBe('x:studio');
+
+    await act(() => router.navigate(-1));
+    expect(screen.getByRole('button', { name: 'Instagram 프로필, Instagram · @studio' })).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(router.state.location.search).get('page')).toBe('2');
+    await act(() => router.navigate('/?account=studio&platform=x'));
+    await waitFor(() => expect(router.state.location.search).toBe('?platform=x'));
+    expect(screen.getByRole('button', { name: 'X 프로필, X · @studio' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('uses the X profile and original storage directory when opening a migrated post', async () => {
+    const media = { id: 'photo', filename: 'old.jpg', mime: 'image/jpeg', type: 'image' as const, width: null, height: null, duration: null, orderIndex: 0, mediaUrl: '/api/media/studio/old.jpg', thumbnailUrl: '/api/media/studio/old.jpg' };
+    const migratedOwner = { ...xAccount, id: 'x:studio_news', username: 'studio_news' };
+    const post: Post = { ...fixture, accountId: migratedOwner.id, platform: 'x', mediaAccountId: 'studio', media: [media] };
+    vi.mocked(listAccount).mockResolvedValue({ success: true, data: [instagram, migratedOwner] });
+    vi.mocked(detailPost).mockResolvedValue({ success: true, data: post });
+    renderFeed('/post/match');
+    const dialog = within(await screen.findByRole('dialog', { name: '게시물 상세' }));
+    expect(await dialog.findByText('X 프로필')).toBeInTheDocument();
+    expect(dialog.getByText('X · @studio_news')).toBeInTheDocument();
+    expect(dialog.queryByText('Instagram 프로필')).not.toBeInTheDocument();
+    expect(dialog.getByRole('img', { name: '게시물 이미지' }).getAttribute('src')).toMatch(/\/source\/studio\/old\.jpg$/);
+    fireEvent.click(dialog.getByRole('button', { name: '미디어 전체화면 열기' }));
+    expect(screen.getByRole('img', { name: '전체화면 이미지' }).getAttribute('src')).toMatch(/\/source\/studio\/old\.jpg$/);
   });
 
   it('shows a retryable shared-media error separately from a successful empty collection', async () => {

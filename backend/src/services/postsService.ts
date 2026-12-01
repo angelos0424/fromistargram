@@ -35,6 +35,7 @@ export type MediaItem = {
 export type PostSummary = {
   id: string;
   accountId: string;
+  mediaAccountId: string;
   platform: PostPlatform;
   caption: string | null;
   postedAt: string;
@@ -61,6 +62,7 @@ type PrismaTagRelation = { tag: { name: string } };
 type PrismaPostWithRelations = {
   id: string;
   accountId: string;
+  legacyMediaAccountId: string | null;
   platform: PostPlatform;
   caption: string | null;
   postedAt: Date;
@@ -75,19 +77,11 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
   const limit = input.limit ?? DEFAULT_LIMIT;
   const sortDirection = input.sort === 'oldest' ? 'asc' : 'desc';
   const search = input.search?.trim();
-  const cacheId = cacheKey([
-    'posts-v2',
-    input.platform ?? 'all',
-    input.accountId ?? 'all',
-    input.cursor ?? 'start',
-    input.page ?? 'null',
-    limit,
-    input.postedAtFrom ?? 'null',
-    input.postedAtTo ?? 'null',
-    input.type ?? 'all',
-    input.sort ?? 'newest',
-    search ?? ''
-  ]);
+  // Account IDs may contain ':' and valid handles include the word 'all'.
+  const cacheId = cacheKey(['posts-v3', JSON.stringify([
+    input.platform, input.accountId, input.cursor, input.page, limit,
+    input.postedAtFrom, input.postedAtTo, input.type, input.sort ?? 'newest', search ?? ''
+  ])]);
 
   return withCache(cacheId, async () => {
     const where: Parameters<typeof prisma.post.findMany>[0]['where'] = {};
@@ -158,7 +152,7 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
 }
 
 export async function getPostById(id: string): Promise<PostSummary | null> {
-  const key = cacheKey(['post-v2', id]);
+  const key = cacheKey(['post-v3', id]);
   return withCache(
     key,
     async () => {
@@ -196,15 +190,17 @@ export async function getPostById(id: string): Promise<PostSummary | null> {
 }
 
 function toPostSummary(post: PrismaPostWithRelations): PostSummary {
+  const mediaAccountId = post.legacyMediaAccountId ?? post.accountId;
   return {
     id: post.id,
     accountId: post.accountId,
+    mediaAccountId,
     platform: post.platform,
     caption: post.caption,
     postedAt: post.postedAt.toISOString(),
     hasText: post.hasText,
     textContent: post.postText?.content ?? null,
-    media: post.media.map((media) => mapMediaItem(post.accountId, media)),
+    media: post.media.map((media) => mapMediaItem(mediaAccountId, media)),
     tags: post.tags.map((relation) => relation.tag.name),
     type: post.type
   };

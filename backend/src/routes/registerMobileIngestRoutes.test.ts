@@ -179,6 +179,15 @@ describe('POST /api/mobile/profile-photo-ingest', () => {
     ]);
   });
 
+  it('rejects X account IDs before they can be normalized to an unrelated Instagram handle', async () => {
+    const response = await injectProfilePhoto([
+      { name: 'accountName', value: 'x:test_user' }, validFields[1], validFields[2]
+    ]);
+    expect(response.statusCode).toBe(400);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.triggerIndexerRun).not.toHaveBeenCalled();
+  });
+
   it('is idempotent for identical bytes and rejects conflicting bytes at the same second', async () => {
     const first = await injectProfilePhoto([...validFields]);
     const retry = await injectProfilePhoto([...validFields]);

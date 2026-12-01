@@ -6,13 +6,14 @@ export const AccountSummarySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
+    platform: PostPlatformSchema,
     latestProfilePicUrl: { type: ['string', 'null'] },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' },
     lastIndexedAt: { type: ['string', 'null'], format: 'date-time' },
     postCount: { type: 'integer' }
   },
-  required: ['id', 'createdAt', 'updatedAt', 'postCount'],
+  required: ['id', 'platform', 'createdAt', 'updatedAt', 'postCount'],
   additionalProperties: false
 } as const;
 
@@ -38,7 +39,7 @@ export const AccountSchema = {
       items: AccountProfilePictureSchema
     }
   },
-  required: [...AccountSummarySchema.required, 'profilePictures'],
+  required: [...AccountSummarySchema.required, 'username', 'displayName', 'profilePictures'],
   additionalProperties: false
 } as const;
 
@@ -74,6 +75,7 @@ export const PostSummarySchema = {
   properties: {
     id: { type: 'string' },
     accountId: { type: 'string' },
+    mediaAccountId: { type: 'string' },
     platform: PostPlatformSchema,
     type: { type: 'string' },
     caption: { type: ['string', 'null'] },
@@ -89,7 +91,7 @@ export const PostSummarySchema = {
       items: { type: 'string' }
     }
   },
-  required: ['id', 'accountId', 'platform', 'type', 'postedAt', 'hasText', 'media', 'tags'],
+  required: ['id', 'accountId', 'mediaAccountId', 'platform', 'type', 'postedAt', 'hasText', 'media', 'tags'],
   additionalProperties: false
 } as const;
 

@@ -174,12 +174,20 @@ function toIndexedPost(post: PostAccumulator): IndexedPost {
   };
 }
 
-async function scanAccount(dataRoot: string, accountId: string): Promise<AccountSnapshot> {
+// Each excluded file indicates whether Instagram already owns a post at its timestamp.
+export type LegacyFileExclusions = ReadonlyMap<string, ReadonlyMap<string, boolean>>;
+
+async function scanAccount(dataRoot: string, accountId: string, excludedMedia?: ReadonlyMap<string, boolean>): Promise<AccountSnapshot> {
   const accountDir = path.join(dataRoot, accountId);
   const entries = await readdir(accountDir, { withFileTypes: true });
   const postMap = new Map<string, PostAccumulator>();
   const profilePictures: IndexedProfilePicture[] = [];
   const highlights: IndexedHighlight[] = [];
+  const excludedPostIds = new Set<string>();
+  for (const [filename, keepSidecars] of excludedMedia ?? []) {
+    const timestamp = filename.match(MEDIA_REGEX)?.groups?.timestamp;
+    if (timestamp && !keepSidecars) excludedPostIds.add(buildPostId(accountId, timestamp));
+  }
 
   for (const entry of entries) {
     if (entry.isDirectory()) {
@@ -195,7 +203,7 @@ async function scanAccount(dataRoot: string, accountId: string): Promise<Account
         const hName = hEntry.name;
         // Skip hidden files or non-media if needed, but for now accept all files or filter by extension
         // Assuming similar media extensions as posts
-        if (hName.startsWith('.')) continue;
+        if (hName.startsWith('.') || excludedMedia?.has(path.join(highlightTitle, hName))) continue;
 
         const coverMatch = hName.match(COVER_REGEX);
         if (coverMatch?.groups) {
@@ -253,6 +261,7 @@ async function scanAccount(dataRoot: string, accountId: string): Promise<Account
     if (!entry.isFile()) continue;
 
     const { name } = entry;
+    if (excludedMedia?.has(name)) continue;
 
     const textMatch = name.match(TEXT_REGEX);
     if (textMatch?.groups) {
@@ -361,7 +370,10 @@ async function scanAccount(dataRoot: string, accountId: string): Promise<Account
     }
   }
 
-  const accumulatedPosts = Array.from(postMap.values());
+  // Captions/metadata alone must not recreate an X-only timestamp as an Instagram post.
+  const accumulatedPosts = Array.from(postMap.values()).filter(
+    (post) => post.media.length > 0 || !excludedPostIds.has(post.id)
+  );
   await Promise.all(
     accumulatedPosts
       .filter((post) => post.type === 'Story')
@@ -386,14 +398,15 @@ async function scanAccount(dataRoot: string, accountId: string): Promise<Account
   };
 }
 
-export async function scanDataRoot(dataRoot: string): Promise<IndexerSnapshot> {
+export async function scanDataRoot(dataRoot: string, excludedMedia?: LegacyFileExclusions): Promise<IndexerSnapshot> {
   const entries = await readdir(dataRoot, { withFileTypes: true });
   const accounts: AccountSnapshot[] = [];
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    // The Instagram indexer only owns unprefixed archive directories.
+    if (!entry.isDirectory() || entry.name.startsWith('x:')) continue;
     const accountId = entry.name;
-    const snapshot = await scanAccount(dataRoot, accountId);
+    const snapshot = await scanAccount(dataRoot, accountId, excludedMedia?.get(accountId));
     accounts.push(snapshot);
   }
 

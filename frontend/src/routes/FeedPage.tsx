@@ -21,6 +21,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { CLIENT_KEY, detailPost, listAccount, listPost, listSharedMedia } from '../lib/api/client';
 import type { SharedMedia } from '../lib/api/types';
+import { accountHandle, accountLabel } from '../lib/account';
 import SeoHead from '../components/common/SeoHead';
 
 const pageSize = 12;
@@ -54,19 +55,16 @@ const FeedPage = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [gridColumns, setGridColumns] = useState(3);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const visibleAccounts = platform
+    ? accounts.filter((account) => (account.platform ?? 'instagram') === platform)
+    : accounts;
+  const activeAccount = visibleAccounts.find((account) => account.id === selectedAccountId);
 
   useEffect(() => {
-    if (!accounts.length) {
-      return;
+    if (accountsResponse && selectedAccountId && !activeAccount) {
+      updateFilters({ accountId: null, page: 1 });
     }
-
-    if (
-      selectedAccountId &&
-      !accounts.some((account) => account.id === selectedAccountId)
-    ) {
-      updateFilters({ accountId: accounts[0]?.id ?? null, page: 1 });
-    }
-  }, [accounts, selectedAccountId, updateFilters]);
+  }, [accountsResponse, activeAccount, selectedAccountId, updateFilters]);
 
   const query = useMemo(
     () => ({
@@ -168,29 +166,30 @@ const FeedPage = () => {
     navigate({ pathname: '/', search: location.search }, { replace: true });
   };
 
-  const activeAccount =
-    accounts.find((account) => account.id === selectedAccountId) ?? null;
+  const activeAccountLabel = activeAccount
+    ? accountLabel(activeAccount.platform, activeAccount.username ?? activeAccount.id)
+    : null;
 
   const seoTitle = useMemo(() => {
     if (modalPost) {
       const date = new Date(modalPost.postedAt).toLocaleDateString('ko-KR');
-      return `${modalAccount?.username || 'Member'} - ${date}`;
+      return `${accountLabel(modalPost.platform, modalAccount?.username ?? accountHandle(modalPost.accountId))} - ${date}`;
     }
-    if (activeAccount) {
-      return `${activeAccount.username} Feed`;
+    if (activeAccountLabel) {
+      return `${activeAccountLabel} 피드`;
     }
     return undefined;
-  }, [modalPost, modalAccount, activeAccount]);
+  }, [modalPost, modalAccount, activeAccountLabel]);
 
   const seoDescription = useMemo(() => {
     if (modalPost) {
       return modalPost.caption || 'No caption';
     }
-    if (activeAccount) {
-      return `${activeAccount.username}의 게시물을 확인하세요.`;
+    if (activeAccountLabel) {
+      return `${activeAccountLabel}의 게시물을 확인하세요.`;
     }
     return undefined;
-  }, [modalPost, activeAccount]);
+  }, [modalPost, activeAccountLabel]);
 
   const seoImage = modalPost?.media?.[0]?.mediaUrl;
 
@@ -200,7 +199,7 @@ const FeedPage = () => {
 
   return (
     <AppShell
-      filterSummary={`${activeAccount ? `@${activeAccount.username ?? activeAccount.id}` : '전체 계정'} · ${dateRange.from || dateRange.to ? `${dateRange.from ?? '처음'} ~ ${dateRange.to ?? '최근'}` : '전체 기간'}`}
+      filterSummary={`${activeAccountLabel ?? '전체 계정'} · ${dateRange.from || dateRange.to ? `${dateRange.from ?? '처음'} ~ ${dateRange.to ?? '최근'}` : '전체 기간'}`}
       toolbar={
         <ArchiveToolbar
           gridColumns={gridColumns}
@@ -219,7 +218,7 @@ const FeedPage = () => {
       }
       accountStrip={
         <AccountStrip
-          accounts={accounts}
+          accounts={visibleAccounts}
           selectedAccountId={selectedAccountId}
           onSelect={(accountId) => updateFilters({ accountId, page: 1 })}
           isLoading={accountsLoading}
@@ -230,9 +229,13 @@ const FeedPage = () => {
           dateRange={dateRange}
           onDateRangeChange={(range) => updateFilters({ dateRange: range, page: 1 })}
           platform={platform}
-          onPlatformChange={type === 'Shared' ? undefined : (next) => updateFilters({ platform: next, page: 1 }, false)}
+          onPlatformChange={type === 'Shared' ? undefined : (next) => updateFilters({
+            platform: next,
+            accountId: next && next !== (activeAccount?.platform ?? 'instagram') ? null : selectedAccountId,
+            page: 1
+          }, false)}
           onReset={handleResetAll}
-          activeAccount={activeAccount}
+          activeAccount={activeAccount ?? null}
         />
       }
       utilityBar={

@@ -30,7 +30,8 @@ function createServer(options: BuildServerOptions = {}) {
 describe('Post routes contract', () => {
   const samplePost = {
     id: 'post_1',
-    accountId: 'fromis_9',
+    accountId: 'x:archive',
+    mediaAccountId: 'fromis_9',
     platform: 'x',
     type: 'Post',
     caption: 'Hello world',
@@ -95,6 +96,7 @@ describe('Post routes contract', () => {
     expect(body.data[0]).toMatchObject({
       id: samplePost.id,
       accountId: samplePost.accountId,
+      mediaAccountId: samplePost.mediaAccountId,
       platform: 'x',
       type: 'Post',
       media: expect.any(Array),

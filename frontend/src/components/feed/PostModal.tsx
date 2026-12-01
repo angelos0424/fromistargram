@@ -4,6 +4,7 @@ import {
   useState
 } from 'react';
 import type { Account, Post } from '../../lib/api/types';
+import { accountHandle, accountLabel } from '../../lib/account';
 import { copyToClipboard, sharePost } from '../../lib/share/sharePost';
 import { getCaptionLink, parseCaption } from '../../lib/text/parseCaption';
 import PostPlatformIcon from '../post/PostPlatformIcon';
@@ -63,6 +64,7 @@ const PostModal = ({
   }, [shareFeedback]);
 
   const caption = post?.caption || post?.textContent || '';
+  const handle = account?.username ?? accountHandle(post?.accountId ?? '');
   const captionSegments = useMemo(() => parseCaption(caption), [caption]);
 
   const shareUrl = useMemo(() => {
@@ -85,7 +87,7 @@ const PostModal = ({
 
     const result = await sharePost({
       url: shareUrl,
-      title: `${account?.displayName ?? post.accountId}의 게시물`,
+      title: `${accountLabel(post.platform, handle)}의 게시물`,
       text: caption || undefined
     });
 
@@ -147,7 +149,7 @@ const PostModal = ({
             <div className="flex flex-1 min-h-0 min-w-0 flex-col gap-5">
               <PostMediaCarousel
                 media={post?.media ?? []}
-                accountId={post?.accountId ?? ''}
+                accountId={post?.mediaAccountId ?? post?.accountId ?? ''}
                 activeIndex={activeIndex}
                 onActiveIndexChange={setActiveIndex}
                 isLoading={isLoading}
@@ -169,18 +171,18 @@ const PostModal = ({
                         className="inline-flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-white/60 bg-white/90 text-base shadow-[0_4px_12px_rgba(0,0,0,0.08)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7EC8FF] backdrop-blur-[8px] dark:border-white/10 dark:bg-black/40 dark:text-white dark:focus-visible:ring-brand-400"
                         aria-label="프로필 히스토리 보기"
                       >
-                        <img
-                          src={account?.latestProfilePicUrl ?? ''}
-                          alt={account?.displayName}
-                          className="h-full w-full object-cover"
-                        />
+                        {account?.latestProfilePicUrl ? (
+                          <img src={account.latestProfilePicUrl} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <span aria-hidden="true">{(account?.displayName || handle)[0]?.toUpperCase()}</span>
+                        )}
                       </button>
                       <div className="flex flex-col">
                         <span className="text-sm font-semibold text-[#2D3748] dark:text-white">
-                          {account?.displayName ?? postDetail.accountId}
+                          {account?.displayName ?? handle}
                         </span>
                         <span className="text-xs text-[#7B8794] dark:text-slate-400">
-                          @{account?.username ?? postDetail.accountId}
+                          {accountLabel(postDetail.platform, handle)}
                         </span>
                       </div>
                     </div>
@@ -310,7 +312,7 @@ const PostModal = ({
               </div>
             ) : (
               <img
-                src={getResponsiveImageProps(post.accountId, post.media[activeIndex].filename, [1080]).src}
+                src={getResponsiveImageProps(post.mediaAccountId ?? post.accountId, post.media[activeIndex].filename, [1080]).src}
                 alt="전체화면 이미지"
                 className="max-h-full max-w-full object-contain shadow-2xl"
               />
