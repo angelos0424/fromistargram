@@ -1,3 +1,4 @@
+import type { PostPlatform } from '@prisma/client';
 import { prisma } from '../db/client.js';
 import { parsePostId } from '../indexer/postIdentity.js';
 import { buildDateRange } from '../utils/dateRange.js';
@@ -7,6 +8,7 @@ import { buildMediaUrl } from '../utils/media.js';
 
 export type ListPostsInput = {
   accountId?: string;
+  platform?: PostPlatform;
   cursor?: string;
   limit?: number;
   postedAtFrom?: string;
@@ -33,6 +35,7 @@ export type MediaItem = {
 export type PostSummary = {
   id: string;
   accountId: string;
+  platform: PostPlatform;
   caption: string | null;
   postedAt: string;
   hasText: boolean;
@@ -58,11 +61,12 @@ type PrismaTagRelation = { tag: { name: string } };
 type PrismaPostWithRelations = {
   id: string;
   accountId: string;
+  platform: PostPlatform;
   caption: string | null;
   postedAt: Date;
   hasText: boolean;
   type: string;
-  postText: { content: string } | null;
+  postText?: { content: string } | null;
   media: PrismaMedia[];
   tags: PrismaTagRelation[];
 };
@@ -72,7 +76,8 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
   const sortDirection = input.sort === 'oldest' ? 'asc' : 'desc';
   const search = input.search?.trim();
   const cacheId = cacheKey([
-    'posts',
+    'posts-v2',
+    input.platform ?? 'all',
     input.accountId ?? 'all',
     input.cursor ?? 'start',
     input.page ?? 'null',
@@ -89,6 +94,10 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
 
     if (input.accountId) {
       where.accountId = input.accountId;
+    }
+
+    if (input.platform) {
+      where.platform = input.platform;
     }
 
     if (input.type) {
@@ -137,20 +146,8 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
     const trimmedPosts = hasNextPage ? posts.slice(0, limit) : posts;
     const nextCursor = hasNextPage ? trimmedPosts[trimmedPosts.length - 1]?.id ?? null : null;
 
-    const data = trimmedPosts.map((post) => ({
-      id: post.id,
-      accountId: post.accountId,
-      caption: post.caption,
-      postedAt: post.postedAt.toISOString(),
-      hasText: post.hasText,
-      textContent: post.postText?.content ?? null,
-      media: post.media.map((media) => mapMediaItem(post.accountId, media)),
-      tags: post.tags.map((relation) => relation.tag.name),
-      type: post.type
-    }));
-
     return {
-      data,
+      data: trimmedPosts.map(toPostSummary),
       total,
       pageInfo: {
         hasNextPage,
@@ -161,7 +158,7 @@ export async function listPosts(input: ListPostsInput): Promise<ListPostsRespons
 }
 
 export async function getPostById(id: string): Promise<PostSummary | null> {
-  const key = cacheKey(['post', id]);
+  const key = cacheKey(['post-v2', id]);
   return withCache(
     key,
     async () => {
@@ -187,25 +184,30 @@ export async function getPostById(id: string): Promise<PostSummary | null> {
           }) as PrismaPostWithRelations | null;
           // A timestamp-only URL belongs to its original account, never another
           // account that happened to post in the same second.
-          if (legacy?.accountId === identity.accountId) post = legacy;
+          if (legacy?.accountId === identity.accountId && legacy.platform === 'instagram') post = legacy;
         }
       }
       if (!post) return null;
 
-      return {
-        id: post.id,
-        accountId: post.accountId,
-        caption: post.caption,
-        postedAt: post.postedAt.toISOString(),
-        hasText: post.hasText,
-        textContent: post.postText?.content ?? null,
-        media: post.media.map((media) => mapMediaItem(post.accountId, media)),
-        tags: post.tags.map((relation: PrismaTagRelation) => relation.tag.name),
-        type: post.type
-      } satisfies PostSummary;
+      return toPostSummary(post);
     },
     cacheTtlSeconds()
   );
+}
+
+function toPostSummary(post: PrismaPostWithRelations): PostSummary {
+  return {
+    id: post.id,
+    accountId: post.accountId,
+    platform: post.platform,
+    caption: post.caption,
+    postedAt: post.postedAt.toISOString(),
+    hasText: post.hasText,
+    textContent: post.postText?.content ?? null,
+    media: post.media.map((media) => mapMediaItem(post.accountId, media)),
+    tags: post.tags.map((relation) => relation.tag.name),
+    type: post.type
+  };
 }
 
 type PrismaMedia = {

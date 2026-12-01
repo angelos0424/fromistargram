@@ -60,7 +60,10 @@ export interface MediaItem {
   thumbnailUrl: string;
 }
 
+export type PostPlatform = 'instagram' | 'x';
+
 export interface Post {
+  platform?: PostPlatform;
   id: string;
   accountId: string;
   caption: string | null;
@@ -73,6 +76,7 @@ export interface Post {
 }
 
 export interface PostsRequest {
+  platform?: PostPlatform;
   search?: string;
   accountId?: string;
   cursor?: string;

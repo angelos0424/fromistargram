@@ -31,6 +31,8 @@ describe('Post routes contract', () => {
   const samplePost = {
     id: 'post_1',
     accountId: 'fromis_9',
+    platform: 'x',
+    type: 'Post',
     caption: 'Hello world',
     postedAt: new Date().toISOString(),
     hasText: true,
@@ -93,6 +95,8 @@ describe('Post routes contract', () => {
     expect(body.data[0]).toMatchObject({
       id: samplePost.id,
       accountId: samplePost.accountId,
+      platform: 'x',
+      type: 'Post',
       media: expect.any(Array),
       postedAt: expect.any(String)
     });
@@ -100,17 +104,17 @@ describe('Post routes contract', () => {
     expect(body.meta.total).toBe(1);
   });
 
-  it('passes trimmed server search and date filters through the HTTP contract', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/posts?search=%20needle%20&from=2026-10-23&to=2026-10-23&page=1' });
+  it('passes platform, category, search and date filters through the HTTP contract', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/posts?platform=x&type=Post&search=%20needle%20&from=2026-10-23&to=2026-10-23&page=1' });
     expect(response.statusCode).toBe(200);
     expect(listPosts).toHaveBeenLastCalledWith(expect.objectContaining({
-      search: 'needle', postedAtFrom: '2026-10-23', postedAtTo: '2026-10-23', page: 1
+      platform: 'x', type: 'Post', search: 'needle', postedAtFrom: '2026-10-23', postedAtTo: '2026-10-23', page: 1
     }));
   });
 
-  it('rejects impossible dates without invoking the post service', async () => {
+  it.each(['from=2026-02-31', 'platform=unknown'])('rejects invalid filter %s before calling the service', async (filter) => {
     const before = vi.mocked(listPosts).mock.calls.length;
-    const response = await app.inject({ method: 'GET', url: '/api/posts?from=2026-02-31' });
+    const response = await app.inject({ method: 'GET', url: `/api/posts?${filter}` });
     expect(response.statusCode).toBe(400);
     expect(vi.mocked(listPosts).mock.calls).toHaveLength(before);
   });
@@ -120,7 +124,7 @@ describe('Post routes contract', () => {
     expect(response.statusCode).toBe(200);
 
     const body = response.json() as { data: typeof samplePost };
-    expect(body.data.id).toBe(samplePost.id);
+    expect(body.data).toMatchObject({ id: samplePost.id, platform: 'x', type: 'Post' });
   });
 
   it('returns 404 when post is missing', async () => {

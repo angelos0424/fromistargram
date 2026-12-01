@@ -20,10 +20,16 @@ model Account {
   @@index([lastIndexedAt])
 }
 
+enum PostPlatform {
+  instagram
+  x
+}
+
 model Post {
   id        String    @id
   accountId String
   account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform  PostPlatform @default(instagram)
   postedAt  DateTime
   caption   String?
   type      String    @default("Post")

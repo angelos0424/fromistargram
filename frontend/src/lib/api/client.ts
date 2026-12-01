@@ -28,6 +28,7 @@ export const listPost = async (params: PostsRequest) => {
   if (params.page) search.set('page', String(params.page));
   if (params.cursor) search.set('cursor', params.cursor);
   if (params.type) search.set('type', params.type);
+  if (params.platform) search.set('platform', params.platform);
   if (params.sort) search.set('sort', params.sort);
 
   const qs = search.toString() ? `?${search.toString()}` : '';

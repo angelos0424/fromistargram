@@ -44,7 +44,7 @@ const Header = ({ toolbar, filterSummary }: { toolbar: ReactNode; filterSummary:
   <header className="sticky top-0 z-30 border-b border-white/50 bg-white/95 shadow-sm backdrop-blur-[12px]">
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-2 px-4 py-2 sm:px-5 md:flex-row md:items-center md:justify-between md:gap-5">
       <div className="min-w-0">
-        <h1 className="m-0 text-base font-extrabold text-[#2D3748] sm:text-lg">프로미스나인 Instagram 데이터 아카이브</h1>
+        <h1 className="m-0 text-base font-extrabold text-[#2D3748] sm:text-lg">프로미스나인 SNS 아카이브</h1>
         <p className="mt-1 text-xs text-[var(--ui-muted)]" aria-label="현재 필터">{filterSummary}</p>
       </div>
       {toolbar}

@@ -1,6 +1,12 @@
-import type { DateRange } from '../../state/uiStore';
+import type { PostPlatform } from '../api/types';
+
+export interface DateRange {
+  from: string | null;
+  to: string | null;
+}
 
 export interface FeedSearchParamsState {
+  platform: PostPlatform | null;
   accountId: string | null;
   dateRange: DateRange;
   page: number;
@@ -21,6 +27,7 @@ const sanitizeDate = (value: string | null): string | null => {
 export const parseFeedSearchParams = (
   params: URLSearchParams
 ): FeedSearchParamsState => {
+  const platform = params.get('platform');
   const rawAccountId = params.get('account');
   const accountId = rawAccountId && rawAccountId.trim().length > 0 ? rawAccountId : null;
   const from = sanitizeDate(params.get('from'));
@@ -30,6 +37,7 @@ export const parseFeedSearchParams = (
   const type = params.get('type') ?? 'All';
 
   return {
+    platform: platform === 'instagram' || platform === 'x' ? platform : null,
     accountId,
     dateRange: {
       from,
@@ -58,6 +66,7 @@ export const mergeFeedSearchParams = (
 ) => {
   const next = new URLSearchParams(params);
 
+  applyParam(next, 'platform', state.platform);
   applyParam(next, 'account', state.accountId);
   applyParam(next, 'from', state.dateRange.from);
   applyParam(next, 'to', state.dateRange.to);

@@ -86,7 +86,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     openapi: {
       info: {
         title: 'Fromistargram API',
-        description: 'REST API for browsing indexed Instagram content',
+        description: 'REST API for browsing indexed posts and shared media',
         version: '1.0.0'
       },
       servers: publicApiUrl

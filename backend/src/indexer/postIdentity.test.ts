@@ -5,14 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedPost } from './types.js';
 
 type StoredPost = Omit<IndexedPost, 'tags' | 'textContent'> & {
+  platform: 'instagram' | 'x';
   tags: { tag: { name: string } }[];
   postText: { content: string } | null;
 };
 const state = vi.hoisted(() => ({ posts: new Map<string, StoredPost>() }));
 vi.mock('../db/client.js', () => {
   const post = {
-    findMany: vi.fn(async ({ where }: { where: { accountId: string } }) =>
-      [...state.posts.values()].filter((row) => row.accountId === where.accountId)),
+    findMany: vi.fn(async ({ where }: { where: { accountId: string; platform?: StoredPost['platform'] } }) =>
+      [...state.posts.values()].filter((row) => row.accountId === where.accountId && (!where.platform || row.platform === where.platform))),
     upsert: vi.fn(async ({ where, create, update }: { where: { id: string }; create: StoredPost; update: Partial<StoredPost> }) => {
       const old = state.posts.get(where.id);
       const row = old ? { ...old, ...update } : { ...create, media: [], tags: [], postText: null };
@@ -87,11 +88,27 @@ describe('account-scoped post synchronization', () => {
     expect((await syncSnapshotToDatabase(snapshot)).postsCreated).toBe(0);
   });
 
+  it('preserves X posts and their contents when the Instagram archive changes or is empty', async () => {
+    const xPost: StoredPost = {
+      id: 'x_123', accountId: 'account_a', platform: 'x', postedAt: new Date('2026-10-23T03:00:00Z'),
+      type: 'Post', caption: 'X caption', hasText: true, postText: { content: 'X content' }, tags: [],
+      media: [{ filename: 'x-image.jpg', mime: 'image/jpeg', orderIndex: 0, width: null, height: null, duration: null }]
+    };
+    state.posts.set(xPost.id, structuredClone(xPost));
+    const snapshot = await scanDataRoot(root);
+    await syncSnapshotToDatabase(snapshot);
+    expect(state.posts.get(buildPostId('account_a', timestamp))?.platform).toBe('instagram');
+    expect(state.posts.get(xPost.id)).toEqual(xPost);
+
+    await syncSnapshotToDatabase({ accounts: snapshot.accounts.map((account) => ({ ...account, posts: [] })) });
+    expect([...state.posts.values()]).toEqual([xPost]);
+  });
+
   it('repairs the original owner while preserving its legacy URL and independent deletion', async () => {
     const legacyId = `${timestamp}_UTC`;
     state.posts.set(legacyId, {
       id: legacyId, accountId: 'account_a', postedAt: new Date('2026-10-23T03:00:00Z'),
-      type: 'Post', caption: 'incorrect account_b caption', hasText: true,
+      platform: 'instagram', type: 'Post', caption: 'incorrect account_b caption', hasText: true,
       postText: { content: 'incorrect account_b content' }, media: [], tags: []
     });
     const snapshot = await scanDataRoot(root);

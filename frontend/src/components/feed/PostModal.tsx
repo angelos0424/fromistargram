@@ -6,6 +6,7 @@ import {
 import type { Account, Post } from '../../lib/api/types';
 import { copyToClipboard, sharePost } from '../../lib/share/sharePost';
 import { getCaptionLink, parseCaption } from '../../lib/text/parseCaption';
+import PostPlatformIcon from '../post/PostPlatformIcon';
 import PostMediaCarousel from '../post/PostMediaCarousel';
 import ProfileHistoryTimeline from '../post/ProfileHistoryTimeline';
 import { getResponsiveImageProps } from '../../lib/utils/image';
@@ -61,10 +62,8 @@ const PostModal = ({
     };
   }, [shareFeedback]);
 
-  const captionSegments = useMemo(
-    () => parseCaption(post?.caption ?? ''),
-    [post?.caption]
-  );
+  const caption = post?.caption || post?.textContent || '';
+  const captionSegments = useMemo(() => parseCaption(caption), [caption]);
 
   const shareUrl = useMemo(() => {
     if (!post) {
@@ -87,7 +86,7 @@ const PostModal = ({
     const result = await sharePost({
       url: shareUrl,
       title: `${account?.displayName ?? post.accountId}의 게시물`,
-      text: post.caption ?? undefined
+      text: caption || undefined
     });
 
     if (result === 'shared') {
@@ -188,22 +187,23 @@ const PostModal = ({
                     <div className="space-y-2">
                       <h4 className="text-sm font-semibold text-[#2D3748] dark:text-white">본문</h4>
                       <div
-                        className={`whitespace-pre-wrap text-sm leading-relaxed text-[#2D3748] ${isCaptionExpanded
+                        className={`whitespace-pre-wrap text-sm leading-relaxed text-[#2D3748] dark:text-slate-200 ${isCaptionExpanded
                           ? ''
                           : 'overflow-hidden text-ellipsis [display:-webkit-box] [-webkit-line-clamp:6] [-webkit-box-orient:vertical]'
                           }`}
                       >
+                        <PostPlatformIcon platform={postDetail.platform} />
                         {captionSegments.length
                           ? captionSegments.map((segment, index) => {
-                            if (segment.type === 'text') {
+                            const href = getCaptionLink(segment, postDetail.platform);
+                            if (!href) {
                               return <span key={`caption-text-${index}`}>{segment.value}</span>;
                             }
 
-                            const href = getCaptionLink(segment);
                             return (
                               <a
                                 key={`caption-link-${index}`}
-                                href={href ?? '#'}
+                                href={href}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="font-semibold text-[#7EC8FF] underline decoration-dotted underline-offset-4 hover:text-[#A8D8FF] dark:text-brand-300 dark:hover:text-brand-200"
@@ -212,9 +212,9 @@ const PostModal = ({
                               </a>
                             );
                           })
-                          : postDetail.caption ?? '본문이 없습니다.'}
+                          : '본문이 없습니다.'}
                       </div>
-                      {(postDetail.caption?.length ?? 0) > 160 ? (
+                      {caption.length > 160 ? (
                         <button
                           type="button"
                           className="text-xs text-[#7EC8FF] underline underline-offset-4 hover:text-[#A8D8FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7EC8FF] dark:text-brand-200 dark:hover:text-brand-100 dark:focus-visible:ring-brand-400"

@@ -1,3 +1,5 @@
+import type { PostPlatform } from '../api/types';
+
 export type CaptionSegment =
   | { type: 'text'; value: string }
   | { type: 'hashtag'; value: string }
@@ -42,14 +44,14 @@ export const parseCaption = (caption: string): CaptionSegment[] => {
   return segments;
 };
 
-export const getCaptionLink = (segment: CaptionSegment): string | null => {
-  if (segment.type === 'hashtag') {
-    return `https://www.instagram.com/explore/tags/${segment.value.slice(1)}/`;
+export const getCaptionLink = (segment: CaptionSegment, platform: PostPlatform = 'instagram'): string | null => {
+  if (segment.type === 'text') return null;
+  const value = encodeURIComponent(segment.value.slice(1));
+  if (platform === 'x') {
+    return segment.type === 'hashtag' ? `https://x.com/hashtag/${value}` : `https://x.com/${value}`;
   }
-
-  if (segment.type === 'mention') {
-    return `https://www.instagram.com/${segment.value.slice(1)}/`;
+  if (platform === 'instagram') {
+    return segment.type === 'hashtag' ? `https://www.instagram.com/explore/tags/${value}/` : `https://www.instagram.com/${value}/`;
   }
-
   return null;
 };

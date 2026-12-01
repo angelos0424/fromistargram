@@ -128,11 +128,13 @@ describe('syncSnapshotToDatabase', () => {
       ]
     });
 
-    const childDeleteFilter = { where: { postId: { in: ['removed_post'] } } };
+    const scope = { accountId: 'account_1', platform: 'instagram' };
+    expect(prismaMock.post.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: scope }));
+    const childDeleteFilter = { where: { postId: { in: ['removed_post'] }, post: scope } };
     expect(prismaMock.media.deleteMany).toHaveBeenCalledWith(childDeleteFilter);
     expect(prismaMock.postText.deleteMany).toHaveBeenCalledWith(childDeleteFilter);
     expect(prismaMock.postTag.deleteMany).toHaveBeenCalledWith(childDeleteFilter);
-    expect(prismaMock.post.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['removed_post'] } } });
+    expect(prismaMock.post.deleteMany).toHaveBeenCalledWith({ where: { ...scope, id: { in: ['removed_post'] } } });
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     expect(prismaMock.$transaction).toHaveBeenCalledWith([
       prismaMock.media.deleteMany.mock.results[0].value,
