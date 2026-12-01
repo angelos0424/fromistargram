@@ -5,7 +5,7 @@ import PostModal from '../PostModal';
 import type { Account, Post } from '../../../lib/api/types';
 vi.mock('../../post/PostMediaCarousel', () => ({ default: ({ onMediaClick }: { onMediaClick: () => void }) => <button onClick={onMediaClick}>전체화면 열기</button> }));
 const post: Post = { id: 'post', accountId: 'account', caption: '', textContent: null, tags: [], type: 'Post', postedAt: '2026-10-23T00:00:00Z', hasText: false, media: [{ id: 'image', filename: 'image.jpg', mime: 'image/jpeg', type: 'image', width: null, height: null, duration: null, orderIndex: 0, mediaUrl: '/image.jpg', thumbnailUrl: '/thumb.jpg' }] };
-const account: Account = { id: 'account', latestProfilePicUrl: '/profile.jpg', postCount: 1, createdAt: '', updatedAt: '', lastIndexedAt: null };
+const account: Account = { id: 'account', platform: 'instagram', latestProfilePicUrl: '/profile.jpg', postCount: 1, createdAt: '', updatedAt: '', lastIndexedAt: null };
 
 describe('PostModal', () => {
   it('tabs through profile history once and selects pictures with horizontal navigation', async () => {

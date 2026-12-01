@@ -106,10 +106,11 @@ function buildUploadedThumbnailUrl(apiBaseUrl: string, yyyyMMdd: string, filenam
 }
 
 function normalizeAccountName(value?: string): string | null {
-  const normalized = (value ?? '')
-    .trim()
-    .replace(/^@/, '')
-    .replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const handle = (value ?? '').trim().replace(/^@/, '');
+  if (handle.startsWith('x:')) {
+    throw new IngestClientError('Mobile ingest only accepts Instagram account handles.');
+  }
+  const normalized = handle.replace(/[^a-zA-Z0-9._-]+/g, '_');
 
   return normalized || null;
 }

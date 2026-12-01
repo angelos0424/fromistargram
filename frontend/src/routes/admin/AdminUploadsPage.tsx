@@ -13,7 +13,6 @@ import {
 import { deleteSharedMedia, listSharedMedia, updateSharedMedia } from '../../lib/api/admin/sharedMedia';
 import { uploadAdminMedia } from '../../lib/api/admin/uploads';
 import type { AdminSharedMedia } from '../../lib/api/admin/types';
-import type { Account } from '../../lib/api/types';
 
 const currentPostedAt = () => new Date().toISOString();
 
@@ -46,9 +45,9 @@ const AdminUploadsPage = () => {
   const accounts = accountsResponse?.data ?? [];
 
   const sortedAccounts = useMemo(() => {
-    return [...accounts].sort((a: Account, b: Account) =>
-      (a.username ?? a.id).localeCompare(b.username ?? b.id)
-    );
+    return accounts
+      .filter((account) => (account.platform ?? 'instagram') === 'instagram')
+      .sort((a, b) => (a.username ?? a.id).localeCompare(b.username ?? b.id));
   }, [accounts]);
 
   const { data: indexerStatus } = useQuery({
@@ -269,7 +268,7 @@ const AdminUploadsPage = () => {
       </AdminSectionCard>
       <AdminSectionCard
         title="수동 업로드"
-        description="원본이 게시된 실제 시각을 확인해 등록해 주세요. 같은 경로에 다른 파일이 있으면 업로드가 거절됩니다."
+        description="Instagram 원본이 게시된 실제 시각을 확인해 등록해 주세요. 같은 경로에 다른 파일이 있으면 업로드가 거절됩니다."
       >
         <form onSubmit={handleUploadSubmit} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">

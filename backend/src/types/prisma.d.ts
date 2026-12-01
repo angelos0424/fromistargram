@@ -7,6 +7,7 @@ declare module '@prisma/client' {
 
   export type Account = {
     id: string;
+    platform: PostPlatform;
     latestProfilePicUrl: string | null;
     lastIndexedAt: Date | null;
     createdAt: Date;
@@ -20,6 +21,7 @@ declare module '@prisma/client' {
     id: string;
     accountId: string;
     platform: PostPlatform;
+    legacyMediaAccountId: string | null;
     postedAt: Date;
     caption: string | null;
     hasText: boolean;
@@ -151,6 +153,7 @@ declare module '@prisma/client' {
 
   export class PrismaClient {
     constructor(...args: any[]);
+    $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
     account: {
       findMany(...args: any[]): Promise<Account[]>;
       findUnique(...args: any[]): Promise<Account | null>;

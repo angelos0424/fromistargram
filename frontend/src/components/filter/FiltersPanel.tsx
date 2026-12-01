@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Account, PostPlatform } from '../../lib/api/types';
+import { accountLabel } from '../../lib/account';
 import type { DateRange } from '../../lib/url/feedSearchParams';
 import UploadModal from '../common/UploadModal';
 
@@ -71,7 +72,7 @@ const FiltersPanel = ({
       )}
       {activeAccount ? (
         <span className="rounded-full bg-gradient-to-r from-[#FFD4E5] to-[#D4E4FF] px-3 py-1.5 text-sm font-bold text-[#2D3748] shadow-[0_4px_14px_rgba(184,164,240,0.16)]">
-          @{activeAccount.username ?? activeAccount.id}
+          {accountLabel(activeAccount.platform, activeAccount.username ?? activeAccount.id)}
         </span>
       ) : null}
       <button

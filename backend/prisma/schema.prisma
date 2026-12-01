@@ -9,6 +9,7 @@ datasource db {
 
 model Account {
   id                  String       @id
+  platform            PostPlatform @default(instagram)
   latestProfilePicUrl String?
   lastIndexedAt       DateTime?
   createdAt           DateTime     @default(now())
@@ -17,6 +18,7 @@ model Account {
   profilePics         ProfilePic[]
   highlights          Highlight[]
 
+  @@unique([id, platform])
   @@index([lastIndexedAt])
 }
 
@@ -28,8 +30,10 @@ enum PostPlatform {
 model Post {
   id        String    @id
   accountId String
-  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId, platform], references: [id, platform], onDelete: Cascade)
   platform  PostPlatform @default(instagram)
+  /// Directory containing media imported before platform-specific account IDs.
+  legacyMediaAccountId String?
   postedAt  DateTime
   caption   String?
   type      String    @default("Post")

@@ -9,7 +9,7 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     {
       schema: {
         tags: ['Accounts'],
-        summary: 'List available Instagram accounts',
+        summary: 'List archive accounts with their platforms',
         response: {
           200: {
             type: 'object',

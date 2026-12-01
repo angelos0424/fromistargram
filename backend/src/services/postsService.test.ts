@@ -36,6 +36,14 @@ describe('post list filters', () => {
     }));
   });
 
+  it('gives unfiltered, reserved-word and namespaced account queries different cache keys', async () => {
+    for (const input of [{}, { accountId: 'all' }, { accountId: 'x', cursor: 'studio:cursor' }, { accountId: 'x:studio', cursor: 'cursor' }]) {
+      await listPosts(input);
+    }
+    const keys = mocks.cacheKey.mock.calls.map(([parts]) => parts.join(':'));
+    expect(new Set(keys).size).toBe(4);
+  });
+
   it('finds a match outside the original first page and uses the same search/date predicates for total', async () => {
     const rows = Array.from({ length: 13 }, (_, i) => post(`post_${i + 1}`, i === 12 ? 'rare needle' : 'ordinary'));
     mocks.findMany.mockImplementation(async ({ where, take, skip = 0 }) => {
@@ -78,8 +86,23 @@ describe('post URL compatibility', () => {
     mocks.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(post(legacyId));
     expect(await getPostById(`${legacyId}_post_account_b`)).toBeNull();
   });
-  it('does not resolve an Instagram alias to an X record for the same account', async () => {
-    mocks.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...post(legacyId), platform: 'x' });
+  it('does not resolve an Instagram alias to an X account with the same handle', async () => {
+    mocks.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...post(legacyId, '', 'x:account_a'), platform: 'x' });
     expect(await getPostById(`${legacyId}_post_account_a`)).toBeNull();
+  });
+
+  it.each([
+    [null, 'x:archive', 'x%3Aarchive'],
+    ['before_split', 'before_split', 'before_split']
+  ])('serves X media from its physical directory while returning its independent account', async (legacyMediaAccountId, directory, encodedDirectory) => {
+    mocks.findUnique.mockResolvedValue({
+      ...post('x-post', '', 'x:archive'), platform: 'x', legacyMediaAccountId,
+      media: [{ id: 'media', filename: 'photo.jpg', mime: 'image/jpeg', orderIndex: 0 }]
+    });
+    const result = await getPostById('x-post');
+    expect(result).toMatchObject({
+      id: 'x-post', accountId: 'x:archive', mediaAccountId: directory,
+      media: [{ mediaUrl: `/api/media/${encodedDirectory}/photo.jpg`, thumbnailUrl: `/api/media/${encodedDirectory}/photo.jpg` }]
+    });
   });
 });

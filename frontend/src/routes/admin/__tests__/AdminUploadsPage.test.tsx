@@ -17,7 +17,8 @@ const renderUploads = () => render(<QueryClientProvider client={new QueryClient(
 describe('AdminUploadsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listAccount).mockResolvedValue({ success: true, data: [{ id: 'account', latestProfilePicUrl: null, createdAt: '', updatedAt: '', lastIndexedAt: null, postCount: 0 }] });
+    const account = { id: 'account', platform: 'instagram' as const, latestProfilePicUrl: null, createdAt: '', updatedAt: '', lastIndexedAt: null, postCount: 0 };
+    vi.mocked(listAccount).mockResolvedValue({ success: true, data: [account, { ...account, id: 'x:account', platform: 'x' }] });
     vi.mocked(listSharedMedia).mockImplementation(async ({ cursor }) => ({ success: true, data: cursor ? [item(51)] : Array.from({ length: 50 }, (_, index) => item(index + 1)), meta: { hasMore: !cursor, nextCursor: cursor ? null : '50' } }));
     vi.mocked(uploadAdminMedia).mockResolvedValue();
   });
@@ -37,6 +38,7 @@ describe('AdminUploadsPage', () => {
     expect(Date.parse(timestamp.value)).toBeGreaterThanOrEqual(before);
     const selectedTimestamp = timestamp.value;
     await waitFor(() => expect(screen.getByLabelText('계정 선택')).toBeEnabled());
+    expect(screen.queryByRole('option', { name: 'x:account' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('계정 선택'), { target: { value: 'account' } });
     const file = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('파일 선택 (이미지/비디오)'), { target: { files: [file] } });

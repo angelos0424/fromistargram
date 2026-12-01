@@ -174,7 +174,7 @@ const AccountCreateCard = () => {
   return (
     <AdminSectionCard
       title="계정 추가"
-      description="수동 업로드와 인덱서가 사용할 계정을 미리 등록합니다."
+      description="수동 업로드와 인덱서가 사용할 Instagram 계정을 등록합니다."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <label className="flex flex-col gap-2 text-sm text-slate-300">
