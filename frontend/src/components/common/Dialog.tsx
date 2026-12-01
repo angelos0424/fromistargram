@@ -42,7 +42,8 @@ const updateBackground = () => {
 
 const focusableElements = (panel: HTMLElement) =>
   Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector)).filter(
-    (element) => !element.closest('[hidden], [inert]') && getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden'
+    (element) => element.tabIndex >= 0 && !element.closest('[hidden], [inert]') &&
+      getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden'
   );
 
 /** Portals escape filtered ancestors; only the top dialog handles focus and Escape. */

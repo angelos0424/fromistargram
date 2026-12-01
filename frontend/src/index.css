@@ -8,6 +8,8 @@
   --ui-muted: #465264;
   --ui-focus: #315b9d;
   --ui-error: #b91c1c;
+  --ui-media-badge-bg: #2d3748;
+  --ui-media-badge-fg: #fff;
   --ui-radius: 0.75rem;
   --ui-space: 0.75rem;
 }
@@ -29,6 +31,10 @@
 }
 
 @layer components {
+  .ui-media-badge {
+    background-color: var(--ui-media-badge-bg);
+    color: var(--ui-media-badge-fg);
+  }
   .ui-button {
     border-radius: var(--ui-radius);
     transition: background-color 150ms, box-shadow 150ms;
@@ -62,7 +68,7 @@
     width: 100%;
   }
 
-  @media (min-width: 640px) {
+  @screen md {
     .archive-grid {
       grid-template-columns: repeat(var(--archive-columns), minmax(0, 290px));
       gap: 18px;
