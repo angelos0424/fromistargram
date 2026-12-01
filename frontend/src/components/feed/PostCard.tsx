@@ -23,6 +23,7 @@ const formatCardDate = (value: string) => {
 const PostCard = ({ post, accountName, onOpen }: PostCardProps) => {
   const firstMedia = post.media[0];
   const caption = post.caption || post.textContent || '설명 없음';
+  const typeLabel = post.type === 'Story' ? '스토리' : '게시물';
   const postedDate = formatCardDate(post.postedAt);
 
   return (
@@ -45,7 +46,7 @@ const PostCard = ({ post, accountName, onOpen }: PostCardProps) => {
             미디어 없음
           </div>
         )}
-        <MediaCardBadges typeLabel={post.media.length > 1 ? `+${post.media.length - 1}` : post.type} date={postedDate} />
+        <MediaCardBadges typeLabel={post.media.length > 1 ? `+${post.media.length - 1}` : typeLabel} date={postedDate} />
         <div className="absolute bottom-0 left-0 right-0 translate-y-full bg-gradient-to-t from-[#111827] via-[#111827]/88 to-[#111827]/12 px-3 pb-3 pt-12 text-white transition-transform duration-300 group-hover:translate-y-0 group-focus-within:translate-y-0">
           <p className="line-clamp-1 text-[13px] font-bold leading-tight text-white">
             {accountName}

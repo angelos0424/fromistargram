@@ -12,7 +12,7 @@ const SharedMediaCard = ({ mediaGroup, onClick }: SharedMediaCardProps) => {
 
 	const thumbnailUrl = media.thumbnailUrl || media.mediaUrl;
 	const count = mediaGroup.length;
-	const accountName = media.accountName || 'Other';
+	const accountName = media.accountName || '계정 미지정';
 	const caption = mediaGroup.find((item) => item.caption?.trim())?.caption || media.originalName;
 	const uploadedDate = (() => {
 		const date = new Date(media.uploadedAt);
@@ -39,7 +39,7 @@ const SharedMediaCard = ({ mediaGroup, onClick }: SharedMediaCardProps) => {
 				loading="lazy"
 			/>
 
-			<MediaCardBadges typeLabel={count > 1 ? `+${count - 1}` : 'Shared'} date={uploadedDate} />
+			<MediaCardBadges typeLabel={count > 1 ? `+${count - 1}` : '공유 미디어'} date={uploadedDate} />
 			<div className="absolute bottom-0 left-0 right-0 translate-y-full bg-gradient-to-t from-[#111827] via-[#111827]/88 to-[#111827]/12 px-3 pb-3 pt-12 text-white transition-transform duration-300 group-hover:translate-y-0 group-focus:translate-y-0">
 				<p className="line-clamp-1 text-left text-[13px] font-bold leading-tight text-white">
 					{accountName}
