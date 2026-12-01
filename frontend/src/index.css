@@ -68,7 +68,7 @@
     width: 100%;
   }
 
-  @media (min-width: 640px) {
+  @screen md {
     .archive-grid {
       grid-template-columns: repeat(var(--archive-columns), minmax(0, 290px));
       gap: 18px;
