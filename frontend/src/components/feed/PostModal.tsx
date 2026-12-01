@@ -187,7 +187,7 @@ const PostModal = ({
                     <div className="space-y-2">
                       <h4 className="text-sm font-semibold text-[#2D3748] dark:text-white">본문</h4>
                       <div
-                        className={`whitespace-pre-wrap text-sm leading-relaxed text-[#2D3748] ${isCaptionExpanded
+                        className={`whitespace-pre-wrap text-sm leading-relaxed text-[#2D3748] dark:text-slate-200 ${isCaptionExpanded
                           ? ''
                           : 'overflow-hidden text-ellipsis [display:-webkit-box] [-webkit-line-clamp:6] [-webkit-box-orient:vertical]'
                           }`}
