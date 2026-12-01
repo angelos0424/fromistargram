@@ -397,3 +397,83 @@ describe('mobile source upload identifiers', () => {
     expect(response.json().data.archiveUrl).toContain(`/post/${expectedId}`);
   });
 });
+
+describe('mobile upload resource limits', () => {
+  const photo = { name: 'files', filename: 'photo.jpg', contentType: 'image/jpeg', data: JPEG_A };
+  const fields = [
+    { name: 'accountName', value: '@test_user' },
+    { name: 'uploadedAt', value: '2026-08-09T12:34:56Z' }
+  ];
+  let stagingRoot: string;
+
+  beforeEach(async () => {
+    stagingRoot = path.join(sourceRoot!, 'temp');
+    await mkdir(stagingRoot);
+    vi.stubEnv('TMPDIR', stagingRoot);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  function ingest(parts: Parameters<typeof multipartPayload>[0]) {
+    const payload = multipartPayload(parts);
+    return app!.inject({
+      method: 'POST', url: '/api/mobile/instagram-ingest',
+      headers: { 'content-type': payload.contentType, authorization: 'Bearer test-mobile-token' },
+      payload: payload.body
+    });
+  }
+
+  it('accepts files at the aggregate limit and preserves order, contents and identical retries', async () => {
+    vi.stubEnv('UPLOAD_MAX_TOTAL_BYTES', String(JPEG_A.length + JPEG_B.length));
+    const parts = [photo, { ...photo, data: JPEG_B }, ...fields];
+    expect((await ingest(parts)).statusCode).toBe(200);
+    expect((await ingest(parts)).statusCode).toBe(200);
+    const account = path.join(sourceRoot!, 'test_user');
+    expect(await readFile(path.join(account, '2026-08-09_12-34-56_UTC_1.jpg'))).toEqual(JPEG_A);
+    expect(await readFile(path.join(account, '2026-08-09_12-34-56_UTC_2.jpg'))).toEqual(JPEG_B);
+    expect((await ingest([{ ...photo, data: JPEG_B }, photo, ...fields])).statusCode).toBe(409);
+    expect(await readdir(stagingRoot)).toEqual([]);
+  });
+
+  it.each([['UPLOAD_MAX_TOTAL_BYTES', String(JPEG_A.length + 1)], ['UPLOAD_MAX_FILES', '1']])(
+    'rejects requests exceeding %s before storing files and releases the slot', async (setting, value) => {
+      vi.stubEnv(setting, value);
+      vi.stubEnv('UPLOAD_MAX_CONCURRENT', '1');
+      const response = await ingest([...fields, photo, photo]);
+      expect(response.statusCode).toBe(413);
+      expect(mocks.findUnique).not.toHaveBeenCalled();
+      expect(await readdir(stagingRoot)).toEqual([]);
+      expect((await ingest([...fields, photo])).statusCode).toBe(200);
+    }
+  );
+
+  it('cleans up staged files and releases the slot when the multipart body ends early', async () => {
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT', '1');
+    const payload = multipartPayload([...fields, photo, photo]);
+    const response = await app!.inject({
+      method: 'POST', url: '/api/mobile/instagram-ingest',
+      headers: { 'content-type': payload.contentType, authorization: 'Bearer test-mobile-token' },
+      payload: payload.body.subarray(0, payload.body.lastIndexOf(JPEG_A) + 1)
+    });
+    expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    expect(await readdir(stagingRoot)).toEqual([]);
+    expect((await ingest([...fields, photo])).statusCode).toBe(200);
+  });
+
+  it('shares a bounded mobile pool with profile uploads and releases capacity after completion', async () => {
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT', '1');
+    let finish!: (account: {id: string}) => void;
+    let signal!: () => void;
+    const started = new Promise<void>((resolve) => { signal = resolve; });
+    mocks.findUnique.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; signal(); }));
+    const first = ingest([...fields, photo]).then(response => response.statusCode);
+    await started;
+    try {
+      expect((await ingest([...fields, photo])).statusCode).toBe(429);
+      expect((await injectProfilePhoto([])).statusCode).toBe(429);
+    } finally {
+      finish({ id: 'test_user' });
+      expect(await first).toBe(200);
+    }
+    expect((await ingest([...fields, photo])).statusCode).toBe(200);
+  });
+});

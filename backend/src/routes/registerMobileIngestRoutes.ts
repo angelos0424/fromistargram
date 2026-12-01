@@ -1,8 +1,10 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { MultipartFile } from '@fastify/multipart';
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'fs/promises';
+import { constants, createReadStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { copyFile, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'fs/promises';
 import path from 'path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../db/client.js';
 import { buildPostId, buildStoryGroupId } from '../indexer/postIdentity.js';
 import {
@@ -12,12 +14,13 @@ import { scheduleIndexerRun, triggerIndexerRun } from '../services/indexerServic
 import {
   generateUniqueFilename,
   getSourcePath,
-  saveUploadedFile,
+  getUploadPath,
   validateFileType
 } from '../utils/fileUpload.js';
 import { formatDateToYYYYMMDD } from '../utils/dateFormat.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 import { resolveSourceRoot } from '../utils/sourceRoot.js';
+import { acquireUploadSlot, getUploadLimits, streamUploadFile, UploadError } from '../utils/stagedUpload.js';
 
 type MobileIngestContentType = 'POST' | 'STORY' | 'REEL' | 'HIGHLIGHT';
 type SourceUploadType = 'Post' | 'Story';
@@ -27,6 +30,9 @@ type BufferedUploadFile = {
   file: MultipartFile;
   buffer: Buffer;
 };
+
+type StagedMobileFile = { filepath: string; filename: string; mimetype: string; size: number };
+type SourceData = Buffer | string | StagedMobileFile;
 
 type ParsedPostedAt = {
   date: Date;
@@ -236,10 +242,6 @@ function parsePostedAtFromFilename(filename?: string): ParsedPostedAt | null {
   return null;
 }
 
-function resolveFileExtension(file: MultipartFile): string {
-  return path.extname(file.filename ?? '');
-}
-
 function generateSharedFilename(originalFilename: string, postedAt: ParsedPostedAt, index: number, totalFiles: number): string {
   const ext = path.extname(originalFilename);
   const unique = randomUUID().slice(0, 8);
@@ -250,22 +252,25 @@ function generateSharedFilename(originalFilename: string, postedAt: ParsedPosted
   return `${postedAt.timestampBase}${fileSuffix}`;
 }
 
-function toComparableBuffer(data: Buffer | string): Buffer {
-  return Buffer.isBuffer(data) ? data : Buffer.from(data);
+async function fileDigest(filepath: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filepath)) hash.update(chunk);
+  return hash.digest('hex');
 }
 
-async function isExistingFileIdentical(filepath: string, data: Buffer | string): Promise<boolean> {
-  const buffer = toComparableBuffer(data);
+async function isExistingFileIdentical(filepath: string, data: SourceData): Promise<boolean> {
   const existingStats = await stat(filepath);
-  if (existingStats.size !== buffer.length) {
-    return false;
+  if (typeof data !== 'string' && !Buffer.isBuffer(data)) {
+    if (existingStats.size !== data.size) return false;
+    return (await fileDigest(filepath)) === (await fileDigest(data.filepath));
   }
-
+  const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  if (existingStats.size !== buffer.length) return false;
   const existing = await readFile(filepath);
   return existing.equals(buffer);
 }
 
-async function ensureSourceFileCanBeWritten(filepath: string, data: Buffer | string): Promise<void> {
+async function ensureSourceFileCanBeWritten(filepath: string, data: SourceData): Promise<void> {
   try {
     const isIdentical = await isExistingFileIdentical(filepath, data);
     if (isIdentical) {
@@ -293,10 +298,14 @@ async function ensureSourceFileCanBeWritten(filepath: string, data: Buffer | str
 
 export async function writeSourceFileAllowingIdenticalOverwrite(
   filepath: string,
-  data: Buffer | string
+  data: SourceData
 ): Promise<void> {
   try {
-    await writeFile(filepath, data, { flag: 'wx' });
+    if (typeof data !== 'string' && !Buffer.isBuffer(data)) {
+      await copyFile(data.filepath, filepath, constants.COPYFILE_EXCL);
+    } else {
+      await writeFile(filepath, data, { flag: 'wx' });
+    }
   } catch (error) {
     if (
       typeof error === 'object' &&
@@ -347,34 +356,48 @@ function requireMobileIngestAuth(request: FastifyRequest, reply: FastifyReply): 
   return false;
 }
 
-async function readMobileIngestForm(request: FastifyRequest): Promise<{
-  files: BufferedUploadFile[];
+async function readMobileIngestForm(request: FastifyRequest, directory: string): Promise<{
+  files: StagedMobileFile[];
   accountName: string | null;
   uploadedAt?: string;
   contentType: MobileIngestContentType;
   caption?: string;
   highlightTitle: string | null;
 }> {
-  const files: BufferedUploadFile[] = [];
+  const files: StagedMobileFile[] = [];
   let accountName: string | null = null;
   let uploadedAt: string | undefined;
   let contentType: MobileIngestContentType = 'POST';
   let caption: string | undefined;
   let highlightTitle: string | null = null;
 
-  for await (const part of request.parts()) {
+  const limits = getUploadLimits();
+  let totalBytes = 0;
+  for await (const part of request.parts({ limits: {
+    files: limits.files, fields: 8, parts: limits.files + 8,
+    fieldSize: 65536, fileSize: limits.totalBytes + 1
+  } })) {
     if (part.type === 'file') {
       if (part.fieldname !== 'files') {
         throw new IngestClientError('Unexpected file field name');
       }
 
-      files.push({
-        file: part as MultipartFile,
-        buffer: await part.toBuffer()
+      const type = validateFileType(part.mimetype, 0);
+      if (!type.valid) throw new IngestClientError(type.error || 'Invalid file');
+      const filepath = path.join(directory, String(files.length));
+      let size = 0;
+      await streamUploadFile(part, filepath, (chunk) => {
+        totalBytes += chunk.length;
+        size += chunk.length;
+        if (totalBytes > limits.totalBytes || !validateFileType(part.mimetype, size).valid) {
+          throw new UploadError('Upload exceeds the size limit', 413, 'PAYLOAD_TOO_LARGE');
+        }
       });
+      files.push({ filepath, filename: part.filename, mimetype: part.mimetype, size });
       continue;
     }
 
+    if (part.valueTruncated) throw new UploadError('Form field is too large', 413, 'PAYLOAD_TOO_LARGE');
     const value = (part as { value?: string }).value ?? '';
     switch (part.fieldname) {
       case 'accountName':
@@ -577,7 +600,7 @@ async function saveProfilePhoto(input: {
 }
 
 async function saveToShared(input: {
-  files: BufferedUploadFile[];
+  files: StagedMobileFile[];
   accountName: string | null;
   caption?: string;
   postedAt: ParsedPostedAt | null;
@@ -587,31 +610,21 @@ async function saveToShared(input: {
   const uploadedMedia = [];
   const fallbackDate = new Date();
 
-  for (const [index, { file, buffer }] of input.files.entries()) {
-    const validation = validateFileType(file.mimetype, buffer.length);
-    if (!validation.valid) {
-      throw new IngestClientError(validation.error || 'Invalid file');
-    }
-
+  for (const [index, file] of input.files.entries()) {
     const filenamePostedAt = input.postedAt ?? parsePostedAtFromFilename(file.filename);
     const uploadDate = filenamePostedAt?.date ?? fallbackDate;
     const uniqueFilename = filenamePostedAt
       ? generateSharedFilename(file.filename, filenamePostedAt, index, input.files.length)
       : generateUniqueFilename(file.filename);
-    const { size } = await saveUploadedFile(
-      {
-        ...file,
-        toBuffer: async () => buffer
-      } as MultipartFile,
-      uniqueFilename,
-      uploadDate
-    );
+    const uploadDir = getUploadPath(uploadDate);
+    await mkdir(uploadDir, { recursive: true });
+    await copyFile(file.filepath, path.join(uploadDir, uniqueFilename), constants.COPYFILE_EXCL);
 
     const media = await createSharedMedia({
       filename: uniqueFilename,
       originalName: file.filename,
       mime: file.mimetype,
-      size,
+      size: file.size,
       accountName: input.accountName ?? undefined,
       caption: uploadedMedia.length === 0 ? input.caption : undefined,
       uploadBatchId,
@@ -652,7 +665,7 @@ async function saveToShared(input: {
 }
 
 async function saveToSource(input: {
-  files: BufferedUploadFile[];
+  files: StagedMobileFile[];
   accountId: string;
   postedAt: { date: Date; timestampBase: string };
   type: SourceUploadType;
@@ -664,16 +677,11 @@ async function saveToSource(input: {
 
   const totalFiles = input.files.length;
   const mediaFiles = input.files.map((entry, index) => {
-    const validation = validateFileType(entry.file.mimetype, entry.buffer.length);
-    if (!validation.valid) {
-      throw new IngestClientError(validation.error || 'Invalid file');
-    }
-
-    const ext = resolveFileExtension(entry.file);
+    const ext = path.extname(entry.filename);
     const fileSuffix = totalFiles === 1 ? `_UTC${ext}` : `_UTC_${index + 1}${ext}`;
     const filename = `${input.postedAt.timestampBase}${fileSuffix}`;
     const filepath = path.join(sourceDir, filename);
-    return { filename, filepath, buffer: entry.buffer };
+    return { filename, filepath, staged: entry };
   });
 
   const captionPath = input.caption !== undefined
@@ -692,7 +700,7 @@ async function saveToSource(input: {
     2
   );
   const sourceFiles = [
-    ...mediaFiles.map((file) => ({ filepath: file.filepath, data: file.buffer })),
+    ...mediaFiles.map((file) => ({ filepath: file.filepath, data: file.staged })),
     ...(captionPath !== null && input.caption !== undefined
       ? [{ filepath: captionPath, data: input.caption }]
       : []),
@@ -708,7 +716,7 @@ async function saveToSource(input: {
 
   const savedFiles: Array<{ filename: string; filepath: string }> = [];
   for (const file of mediaFiles) {
-    await writeSourceFileAllowingIdenticalOverwrite(file.filepath, file.buffer);
+    await writeSourceFileAllowingIdenticalOverwrite(file.filepath, file.staged);
     savedFiles.push({ filename: file.filename, filepath: file.filepath });
   }
 
@@ -739,7 +747,7 @@ async function saveToSource(input: {
 }
 
 async function saveToHighlight(input: {
-  files: BufferedUploadFile[];
+  files: StagedMobileFile[];
   accountId: string;
   highlightTitle: string;
   postedAt: { date: Date; timestampBase: string };
@@ -751,16 +759,11 @@ async function saveToHighlight(input: {
   const totalFiles = input.files.length;
 
   for (const [index, entry] of input.files.entries()) {
-    const validation = validateFileType(entry.file.mimetype, entry.buffer.length);
-    if (!validation.valid) {
-      throw new IngestClientError(validation.error || 'Invalid file');
-    }
-
-    const ext = resolveFileExtension(entry.file);
+    const ext = path.extname(entry.filename);
     const fileSuffix = totalFiles === 1 ? `_UTC${ext}` : `_UTC_${index + 1}${ext}`;
     const filename = `${input.postedAt.timestampBase}${fileSuffix}`;
     const filepath = path.join(highlightDir, filename);
-    await writeFile(filepath, entry.buffer);
+    await copyFile(entry.filepath, filepath);
     savedFiles.push({ filename, filepath });
   }
 
@@ -778,10 +781,83 @@ async function saveToHighlight(input: {
   };
 }
 
+async function processMobileIngest(request: FastifyRequest) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'fromistargram-mobile-'));
+  try {
+    const input = await readMobileIngestForm(request, directory);
+    return await storeMobileIngest(request, input);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function storeMobileIngest(request: FastifyRequest, input: Awaited<ReturnType<typeof readMobileIngestForm>>) {
+  if (input.files.length === 0) {
+    throw new IngestClientError('files are required', 400, 'BAD_REQUEST');
+  }
+
+  const existingAccount = input.accountName
+    ? await findIngestAccount(input.accountName)
+    : null;
+  const postedAt = parsePostedAt(input.uploadedAt);
+
+  if (input.contentType === 'HIGHLIGHT') {
+    if (!input.accountName) {
+      throw new IngestClientError('accountName is required for highlight uploads', 400, 'BAD_REQUEST');
+    }
+
+    if (!existingAccount) {
+      throw new IngestClientError('Account not found for highlight upload', 404, 'NOT_FOUND');
+    }
+
+    if (!input.highlightTitle) {
+      throw new IngestClientError('highlightTitle is required for highlight uploads', 400, 'BAD_REQUEST');
+    }
+
+    if (!postedAt) {
+      throw new IngestClientError('uploadedAt must be a valid ISO 8601 datetime for highlight uploads', 400, 'BAD_REQUEST');
+    }
+
+    return saveToHighlight({
+      files: input.files,
+      accountId: existingAccount.id,
+      highlightTitle: input.highlightTitle,
+      postedAt
+    });
+  }
+
+  if (existingAccount && !postedAt) {
+    throw new IngestClientError('uploadedAt must be a valid ISO 8601 datetime for existing accounts', 400, 'BAD_REQUEST');
+  }
+
+  return existingAccount && postedAt
+    ? saveToSource({
+      files: input.files,
+      accountId: existingAccount.id,
+      postedAt,
+      type: toSourceUploadType(input.contentType),
+      caption: input.caption,
+      request
+    })
+    : saveToShared({
+      files: input.files,
+      accountName: input.accountName,
+      caption: input.caption,
+      postedAt,
+      request
+    });
+}
+
 export async function registerMobileIngestRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/mobile/profile-photo-ingest', async (request, reply) => {
     if (!requireMobileIngestAuth(request, reply)) {
       return reply;
+    }
+
+    const release = acquireUploadSlot('mobile');
+    if (!release) {
+      reply.header('Retry-After', '5');
+      return sendError(reply, 'Too many simultaneous mobile uploads', 429, 'TOO_MANY_REQUESTS');
     }
 
     try {
@@ -830,6 +906,8 @@ export async function registerMobileIngestRoutes(app: FastifyInstance): Promise<
       }
 
       return sendError(reply, 'Mobile profile photo ingest failed');
+    } finally {
+      release();
     }
   });
 
@@ -838,75 +916,13 @@ export async function registerMobileIngestRoutes(app: FastifyInstance): Promise<
       return reply;
     }
 
+    const release = acquireUploadSlot('mobile');
+    if (!release) {
+      reply.header('Retry-After', '5');
+      return sendError(reply, 'Too many simultaneous mobile uploads', 429, 'TOO_MANY_REQUESTS');
+    }
     try {
-      const input = await readMobileIngestForm(request);
-      if (input.files.length === 0) {
-        return sendError(reply, 'files are required', 400, 'BAD_REQUEST');
-      }
-
-      const existingAccount = input.accountName
-        ? await findIngestAccount(input.accountName)
-        : null;
-      const postedAt = parsePostedAt(input.uploadedAt);
-
-      if (input.contentType === 'HIGHLIGHT') {
-        if (!input.accountName) {
-          return sendError(reply, 'accountName is required for highlight uploads', 400, 'BAD_REQUEST');
-        }
-
-        if (!existingAccount) {
-          return sendError(reply, 'Account not found for highlight upload', 404, 'NOT_FOUND');
-        }
-
-        if (!input.highlightTitle) {
-          return sendError(reply, 'highlightTitle is required for highlight uploads', 400, 'BAD_REQUEST');
-        }
-
-        if (!postedAt) {
-          return sendError(
-            reply,
-            'uploadedAt must be a valid ISO 8601 datetime for highlight uploads',
-            400,
-            'BAD_REQUEST'
-          );
-        }
-
-        const data = await saveToHighlight({
-          files: input.files,
-          accountId: existingAccount.id,
-          highlightTitle: input.highlightTitle,
-          postedAt
-        });
-
-        return sendSuccess(reply, data);
-      }
-
-      if (existingAccount && !postedAt) {
-        return sendError(
-          reply,
-          'uploadedAt must be a valid ISO 8601 datetime for existing accounts',
-          400,
-          'BAD_REQUEST'
-        );
-      }
-
-      const data = existingAccount && postedAt
-        ? await saveToSource({
-          files: input.files,
-          accountId: existingAccount.id,
-          postedAt,
-          type: toSourceUploadType(input.contentType),
-          caption: input.caption,
-          request
-        })
-        : await saveToShared({
-          files: input.files,
-          accountName: input.accountName,
-          caption: input.caption,
-          postedAt,
-          request
-        });
-
+      const data = await processMobileIngest(request);
       return sendSuccess(reply, data);
     } catch (error) {
       request.log.error(error, 'Mobile ingest failed');
@@ -915,7 +931,14 @@ export async function registerMobileIngestRoutes(app: FastifyInstance): Promise<
         return sendError(reply, message, error.statusCode, error.code);
       }
 
+      if (error instanceof UploadError) return sendError(reply, error.message, error.statusCode, error.code);
+      if (error instanceof Error && 'code' in error &&
+        ['FST_REQ_FILE_TOO_LARGE', 'FST_FILES_LIMIT', 'FST_FIELDS_LIMIT', 'FST_PARTS_LIMIT'].includes(String(error.code))) {
+        return sendError(reply, 'Multipart upload exceeds the request limit', 413, 'PAYLOAD_TOO_LARGE');
+      }
       return sendError(reply, 'Mobile ingest failed');
+    } finally {
+      release();
     }
   });
 
