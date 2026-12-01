@@ -30,17 +30,17 @@ const SharedMediaCard = ({ mediaGroup, onClick }: SharedMediaCardProps) => {
 		<button
 			type="button"
 			onClick={onClick}
-			className="group relative aspect-[4/5] overflow-hidden bg-black shadow-[0_10px_26px_rgba(45,55,72,0.10)] ring-1 ring-white/60 transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_34px_rgba(126,200,255,0.24)]"
+			className="group relative aspect-[4/5] overflow-hidden bg-black shadow-[0_10px_26px_rgba(45,55,72,0.10)] ring-1 ring-white/60 motion-safe:transition motion-safe:duration-200 motion-safe:hover:-translate-y-1 hover:shadow-[0_18px_34px_rgba(126,200,255,0.24)]"
 		>
 			<img
 				src={thumbnailUrl}
 				alt={media.originalName}
-				className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+				className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105"
 				loading="lazy"
 			/>
 
 			<MediaCardBadges typeLabel={count > 1 ? `+${count - 1}` : '공유 미디어'} date={uploadedDate} />
-			<div className="absolute bottom-0 left-0 right-0 translate-y-full bg-gradient-to-t from-[#111827] via-[#111827]/88 to-[#111827]/12 px-3 pb-3 pt-12 text-white transition-transform duration-300 group-hover:translate-y-0 group-focus:translate-y-0">
+			<div className="absolute bottom-0 left-0 right-0 motion-reduce:opacity-0 motion-safe:translate-y-full bg-gradient-to-t from-[#111827] via-[#111827]/88 to-[#111827]/12 px-3 pb-3 pt-12 text-white motion-reduce:group-hover:opacity-100 motion-reduce:group-focus:opacity-100 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:translate-y-0 motion-safe:group-focus:translate-y-0">
 				<p className="line-clamp-1 text-left text-[13px] font-bold leading-tight text-white">
 					{accountName}
 				</p>
