@@ -130,8 +130,10 @@ export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise
       }
     });
 
+    // This snapshot only describes the Instagram archive for this account.
+    const postScope = { accountId: account.id, platform: 'instagram' } as const;
     const existingPosts = await prisma.post.findMany({
-      where: { accountId: account.id },
+      where: postScope,
       include: {
         media: true,
         postText: true,
@@ -159,11 +161,12 @@ export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise
       .map((post) => post.id);
 
     if (deletedPostIds.length > 0) {
+      const removedChildren = { postId: { in: deletedPostIds }, post: postScope };
       await prisma.$transaction([
-        prisma.media.deleteMany({ where: { postId: { in: deletedPostIds } } }),
-        prisma.postText.deleteMany({ where: { postId: { in: deletedPostIds } } }),
-        prisma.postTag.deleteMany({ where: { postId: { in: deletedPostIds } } }),
-        prisma.post.deleteMany({ where: { id: { in: deletedPostIds } } })
+        prisma.media.deleteMany({ where: removedChildren }),
+        prisma.postText.deleteMany({ where: removedChildren }),
+        prisma.postTag.deleteMany({ where: removedChildren }),
+        prisma.post.deleteMany({ where: { ...postScope, id: { in: deletedPostIds } } })
       ]);
     }
 
@@ -212,10 +215,10 @@ export async function syncSnapshotToDatabase(snapshot: IndexerSnapshot): Promise
     for (const post of postsToSync) {
       await prisma.$transaction(async (tx) => {
         await tx.post.upsert({
-          where: { id: post.id },
+          where: { id: post.id, ...postScope },
           create: {
             id: post.id,
-            accountId: post.accountId,
+            ...postScope,
             postedAt: post.postedAt,
             caption: post.caption,
             hasText: post.hasText,
