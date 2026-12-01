@@ -5,6 +5,7 @@ packages:
 ignoredBuiltDependencies:
   - '@prisma/client'
 
-# Prisma 6.19.3 pins an effect version affected by GHSA-7589-6fvf-x4pw.
+# Prisma 6.19.3 pins vulnerable versions in its configuration loader.
 overrides:
   '@prisma/config@6.19.3>effect': 3.22.1
+  '@prisma/config@6.19.3>deepmerge-ts': 8.0.2

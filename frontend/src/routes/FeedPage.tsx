@@ -161,53 +161,11 @@ const FeedPage = () => {
   };
 
   const handleOpenPost = (postId: string) => {
-    const search = searchParams.toString();
-
-    navigate(
-      {
-        pathname: `/post/${postId}`,
-        search: search ? `?${search}` : undefined
-      },
-      {
-        state: {
-          returnTo: {
-            pathname: location.pathname,
-            search: location.search
-          }
-        }
-      }
-    );
+    navigate({ pathname: `/post/${encodeURIComponent(postId)}`, search: location.search });
   };
 
   const handleCloseModal = () => {
-    const state =
-      (location.state as
-        | {
-          returnTo?: {
-            pathname: string;
-            search: string;
-          };
-        }
-        | undefined) ?? undefined;
-
-    if (state?.returnTo) {
-      navigate(
-        {
-          pathname: state.returnTo.pathname,
-          search: state.returnTo.search
-        },
-        { replace: true }
-      );
-      return;
-    }
-
-    navigate(
-      {
-        pathname: '/',
-        search: location.search
-      },
-      { replace: true }
-    );
+    navigate({ pathname: '/', search: location.search }, { replace: true });
   };
 
   const activeAccount =
