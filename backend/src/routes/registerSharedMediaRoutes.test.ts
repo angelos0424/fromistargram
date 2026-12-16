@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getUploadLimits } from '../utils/stagedUpload.js';
 import { multipartPayload, MultipartTestPart, PNG } from '../testUtils/multipart.js';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), transaction: vi.fn(), copyFile: vi.fn(), list: vi.fn(), findAccount: vi.fn() }));
@@ -115,6 +116,15 @@ describe('public shared uploads', () => {
     expect(response.headers['content-disposition']).toBe('attachment');
     expect(response.headers['content-security-policy']).toContain('sandbox');
     expect(response.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('keeps web uploads at 10 files and 200 MiB with the deployed mobile limits', async () => {
+    vi.stubEnv('UPLOAD_MAX_FILES', '30');
+    vi.stubEnv('UPLOAD_MAX_TOTAL_BYTES', '524288000');
+    expect(getUploadLimits().totalBytes).toBe(200 * 1024 * 1024);
+    expect((await upload(Array(11).fill(file))).statusCode).toBe(413);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(await readdir(dataRoot)).toEqual([]);
   });
 
   it('rejects excess file count before publishing any files', async () => {
