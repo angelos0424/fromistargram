@@ -19,10 +19,11 @@ function boundedLimit(name: string, maximum: number): number {
   return Number.isSafeInteger(value) && value > 0 ? Math.min(value, maximum) : maximum;
 }
 
-export function getUploadLimits() {
+export function getUploadLimits(scope: 'standard' | 'mobile-ingest' = 'standard') {
+  const mobile = scope === 'mobile-ingest';
   return {
-    files: boundedLimit('UPLOAD_MAX_FILES', 10),
-    totalBytes: boundedLimit('UPLOAD_MAX_TOTAL_BYTES', 200 * 1024 * 1024),
+    files: boundedLimit('UPLOAD_MAX_FILES', mobile ? 30 : 10),
+    totalBytes: boundedLimit('UPLOAD_MAX_TOTAL_BYTES', (mobile ? 500 : 200) * 1024 * 1024),
     concurrent: boundedLimit('UPLOAD_MAX_CONCURRENT', 2)
   };
 }

@@ -372,7 +372,7 @@ async function readMobileIngestForm(request: FastifyRequest, directory: string):
   let caption: string | undefined;
   let highlightTitle: string | null = null;
 
-  const limits = getUploadLimits();
+  const limits = getUploadLimits('mobile-ingest');
   let totalBytes = 0;
   for await (const part of request.parts({ limits: {
     files: limits.files, fields: 8, parts: limits.files + 8,

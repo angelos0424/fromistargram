@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getUploadLimits } from '../utils/stagedUpload.js';
 
 const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
@@ -431,6 +432,19 @@ describe('mobile upload resource limits', () => {
     });
   }
 
+  it('accepts 30 files and rejects 31 with the deployed mobile limits', async () => {
+    vi.stubEnv('UPLOAD_MAX_FILES', '30');
+    vi.stubEnv('UPLOAD_MAX_TOTAL_BYTES', '524288000');
+    const photos = Array.from({ length: 30 }, (_, i) => ({ ...photo, filename: `${i}.jpg` }));
+    expect((await ingest([...fields, ...photos, photo])).statusCode).toBe(413);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    const response = await ingest([...fields, ...photos]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.fileCount).toBe(30);
+    expect(await readdir(stagingRoot)).toEqual([]);
+    expect(getUploadLimits('mobile-ingest').totalBytes).toBe(500 * 1024 * 1024);
+  });
+
   it('accepts files at the aggregate limit and preserves order, contents and identical retries', async () => {
     vi.stubEnv('UPLOAD_MAX_TOTAL_BYTES', String(JPEG_A.length + JPEG_B.length));
     const parts = [photo, { ...photo, data: JPEG_B }, ...fields];
@@ -443,7 +457,7 @@ describe('mobile upload resource limits', () => {
     expect(await readdir(stagingRoot)).toEqual([]);
   });
 
-  it.each([['UPLOAD_MAX_TOTAL_BYTES', String(JPEG_A.length + 1)], ['UPLOAD_MAX_FILES', '1']])(
+  it.each([['UPLOAD_MAX_TOTAL_BYTES', String(JPEG_A.length * 2 - 1)], ['UPLOAD_MAX_FILES', '1']])(
     'rejects requests exceeding %s before storing files and releases the slot', async (setting, value) => {
       vi.stubEnv(setting, value);
       vi.stubEnv('UPLOAD_MAX_CONCURRENT', '1');
